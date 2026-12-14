@@ -19,3 +19,7 @@ Base funcional de homologação. Usa o fluxo de clientes → veículos → OS e 
 - Sirva por HTTPS para instalação pelo navegador no Windows; o manifesto não é um executável. Não há hospedagem nem instalação de produção nesta prévia. Mantenha a publicação e o projeto da oficina separados do S.O.S. original.
  
 A lista exibe até 100 registros recentes por seção. Antes de produção, validar paginação para o volume real, regras com emulador, concorrência de edição, instalação física, o PDF final e o fluxo de cotação do sistema anterior.
+
+
+### Equipe
+Depois de publicar estas regras no Realtime Database e vincular o primeiro `superadmin` manualmente, entre como gestor geral e abra **Equipe**. Cadastre nome, e-mail e perfil (operação ou consulta). O novo funcionário define a senha pelo e-mail do Firebase e então entra no link da oficina. Se o e-mail falhar, use **Reenviar e-mail de acesso**. Bloquear revoga o acesso ao Realtime Database sem apagar a conta Firebase ou o histórico. O recurso não cadastra outro gestor geral. A aba exige Firebase real; não opera no modo fictício. Não coloque UIDs, configuração de produção ou dados de funcionários no repositório público.

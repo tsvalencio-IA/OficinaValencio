@@ -1,8 +1,9 @@
 import {etapas,cents,money,lerItens,total,comparar,confereFirebase} from './core.mjs';
+import {funcoesEquipe,validaFuncionario,alteracaoEquipe,cadastrarEquipe} from './staff.mjs';
 import {firebaseConfig} from './config.mjs';
 const $=id=>document.getElementById(id);
 function add(root,tag,value,cls){const el=document.createElement(tag);if(value!==undefined)el.textContent=value;if(cls)el.className=cls;root.append(el);return el;}
-const title={clientes:'Clientes',veiculos:'Veículos',ordens:'Ordens de serviço',cotacoes:'Cotação',perfil:'Super Admin'};
+const title={clientes:'Clientes',veiculos:'Veículos',ordens:'Ordens de serviço',cotacoes:'Cotação',perfil:'Configurações',equipe:'Equipe'};
 const fields={
  clientes:[['nome','Nome'],['telefone','Telefone','tel',false]],
  veiculos:[['clienteId','Cliente','select'],['tipo','Tipo de veículo'],['marca','Marca'],['modelo','Modelo'],['placa','Placa'],['ano','Ano','text',false],['km','Quilometragem','number',false]],
@@ -10,7 +11,7 @@ const fields={
  cotacoes:[['ordemId','Ordem de serviço (opcional)','select',false],['referencia','Referência exata (peça avulsa e kit usam códigos diferentes)'],['descricao','Peça ou kit'],['fornecedor','Fornecedor'],['preco','Preço unitário (deixe vazio se pendente)','text',false]],
  perfil:[['nome','Nome no cabeçalho'],['telefone','Telefone','tel',false],['endereco','Endereço','text',false],['pix','Chave Pix','text',false]]
 };
-let active='ordens', editing='', demo=false, ds={}, db, sdk, auth, user, role, stops=[], roleStop, busy=false, generation=0;
+let active='ordens', editing='', demo=false, ds={}, db, sdk, auth, user, role, stops=[], roleStop, busy=false, equipeBusy=false, generation=0;
 const memory={};
 const canEdit=()=>demo||['gestor','superadmin'].includes(role);
 function notice(msg,bad=false){$('aviso').textContent=msg;$('aviso').classList.toggle('error',bad);}
@@ -30,6 +31,7 @@ function options(name){
 function fillSelect(el,name,val){el.replaceChildren();add(el,'option','Selecione').value='';for(const [key,label] of options(name))add(el,'option',label).value=key;if(val&&![...el.options].some(o=>o.value===val))add(el,'option','Registro fora da lista atual').value=val;el.value=val??'';}
 function loadEditor(key){active=key;editing='';$('busca').value='';renderEditor();renderList();}
 function renderEditor(existing={}){
+ if(active==='equipe'){renderEquipeEditor();return;}
  const f=$('editor');f.replaceChildren();$('titulo').textContent=title[active]+(editing?' · editar':'');
  $('busca-wrap').hidden=active==='perfil';
  for(const [name,label,kind='text',needed=true] of fields[active]){
@@ -70,6 +72,7 @@ function printOrder(o,id){
  add(box,'small','by thIAguinho Soluções');window.print();box.hidden=true;box.replaceChildren();
 }
 function renderList(){
+ if(active==='equipe'){renderEquipeList();return;}
  const list=$('lista');list.replaceChildren();
  const filter=$('busca').value.trim().toLowerCase();$('lista-titulo').textContent=active==='perfil'?'Acesso e dados da oficina':'Até 100 registros recentes';
  if(active==='perfil'){add(list,'p','Perfil ativo: '+(demo?'demonstração':role));add(list,'p','O primeiro Super Admin é criado pelo responsável no Firebase. Não existe senha padrão.');return;}
@@ -85,12 +88,85 @@ function renderList(){
   if(active==='ordens')actions(a,'Imprimir / PDF',()=>printOrder(r,id));
  }
 }
+function podeGerirEquipe(){return !demo&&role==='superadmin'&&user&&auth?.currentUser?.uid===user.uid;}
+function renderEquipeEditor(){
+ const f=$('editor');f.replaceChildren();$('titulo').textContent='Cadastrar funcionário';$('busca-wrap').hidden=true;
+ if(!podeGerirEquipe())return;
+ for(const [k,label,t,max] of [['nome','Nome','text',100],['email','E-mail','email',254]]){
+  const el=add(add(f,'label',label),'input');el.name=k;el.type=t;el.maxLength=max;el.required=true;
+ }
+ const sel=add(add(f,'label','Acesso'),'select');sel.name='funcao';sel.required=true;
+ for(const [v,label] of [['','Selecione'],...Object.entries(funcoesEquipe).slice(0,2)])add(sel,'option',label).value=v;
+ add(f,'p','O funcionário recebe um e-mail para definir a própria senha. Este cadastro não muda sua sessão de gestor geral.');
+ add(f,'button','Cadastrar e enviar e-mail').disabled=equipeBusy;
+}
+function renderEquipeList(){
+ const list=$('lista');list.replaceChildren();$('lista-titulo').textContent='Funcionários';
+ if(!podeGerirEquipe())return;
+ add(list,'p','Gestor geral: '+(user.email??'conta principal'));
+ const entries=records('equipe');
+ if(!entries.length){add(list,'p','Nenhum funcionário cadastrado.');return;}
+ for(const [uid,r] of entries){
+  const row=add(list,'div',undefined,'row');add(row,'strong',r.nome);
+  add(row,'p',r.email+' · '+(funcoesEquipe[r.funcao]??'Sem acesso'));
+  const bar=add(row,'div',undefined,'actions');
+  for(const [f,n] of [['leitura','Dar acesso de consulta'],['gestor','Dar acesso de operação'],['bloqueado','Bloquear acesso']]){
+   if(r.funcao!==f)actions(bar,n,()=>mudarFuncionario(uid,r,f)).disabled=equipeBusy;
+  }
+  if(r.funcao!=='bloqueado')actions(bar,'Reenviar e-mail de acesso',()=>reenviaFuncionario(r.email)).disabled=equipeBusy;
+ }
+}
+function erroEquipe(err){
+ if(err?.code==='auth/email-already-in-use')return 'Este e-mail já tem conta. Nenhum acesso foi alterado.';
+ if(err?.code==='auth/too-many-requests'||err?.code==='auth/quota-exceeded')return 'O Firebase limitou as tentativas. Aguarde antes de tentar de novo.';
+ if(err?.code==='auth/operation-not-allowed')return 'Ative E-mail/senha no Authentication deste projeto.';
+ return err?.code?safeError(err):err?.message||'Não foi possível confirmar a operação.';
+}
+async function gravarFuncionario(uid,dados,autor,gen){
+ if(gen!==generation||!podeGerirEquipe()||user.uid!==autor)throw Error('Sua sessão mudou. Entre novamente como gestor geral.');
+ await sdk.update(sdk.ref(db),alteracaoEquipe(uid,dados,autor,sdk.serverTimestamp()));
+}
+async function operacaoEquipe(fn){
+ if(equipeBusy||!podeGerirEquipe())return;
+ equipeBusy=true;
+ const gen=generation,autor=user.uid,b=$('editor').querySelector('button');if(b)b.disabled=true;
+ if(active==='equipe')renderEquipeList();
+ try{await fn(gen,autor);}catch(err){if(gen===generation)notice(erroEquipe(err),true);}
+ finally{equipeBusy=false;if(b)b.disabled=false;if(active==='equipe')renderEquipeList();}
+}
+async function submitEquipe(form){
+ return operacaoEquipe(async(gen,autor)=>{
+  const dados=Object.fromEntries(new FormData(form));
+  validaFuncionario(dados);
+  // Sessão independente, sem guardar a senha temporária nem trocar o usuário principal.
+  const app=sdk.initializeApp(confereFirebase(firebaseConfig),'CadastroEquipe-'+crypto.randomUUID());
+  const temp=sdk.initializeAuth(app,{persistence:sdk.inMemoryPersistence});
+  try{
+   const r=await cadastrarEquipe(dados,{
+    criar:async(email,senha)=>(await sdk.createUserWithEmailAndPassword(temp,email,senha)).user,
+    gravar:(uid,rec)=>gravarFuncionario(uid,rec,autor,gen),
+    reverter:conta=>sdk.deleteUser(conta),
+    convidar:email=>{
+     if(gen!==generation||!podeGerirEquipe())throw Error('Sessão encerrada.');
+     return sdk.sendPasswordResetEmail(auth,email);
+    }
+   });
+   if(gen===generation){form.reset();notice(r.emailEnviado?'Funcionário cadastrado. E-mail de acesso enviado.':'Funcionário cadastrado, mas o e-mail não saiu. Use Reenviar e-mail de acesso.',!r.emailEnviado);}
+  }finally{await sdk.signOut(temp).catch(()=>{});await sdk.deleteApp(app).catch(()=>{});}
+ });
+}
+async function mudarFuncionario(uid,r,funcao){
+ return operacaoEquipe(async(gen,autor)=>{await gravarFuncionario(uid,{...r,funcao},autor,gen);if(gen===generation)notice(funcao==='bloqueado'?'Acesso bloqueado no SaaS.':'Acesso atualizado.');});
+}
+async function reenviaFuncionario(email){
+ return operacaoEquipe(async(gen)=>{await sdk.sendPasswordResetEmail(auth,email);if(gen===generation)notice('Pedido de e-mail de acesso aceito pelo Firebase.');});
+}
 function showDesk(){
  $('entrada').hidden=true;$('gestor').hidden=false;$('sair').hidden=false;
  $('sessao').textContent=demo?'DEMONSTRAÇÃO · apenas dados fictícios; nada é enviado ou salvo.':'Banco da oficina · '+role;
  $('secoes').replaceChildren();
  for(const [k,n] of Object.entries(title)){
-  if(k==='perfil'&&!demo&&role!=='superadmin')continue;
+  if((k==='perfil'&&!demo&&role!=='superadmin')||(k==='equipe'&&(demo||role!=='superadmin')))continue;
   actions($('secoes'),n,(ev)=>{for(const b of $('secoes').children)b.removeAttribute('aria-current');ev.currentTarget.setAttribute('aria-current','true');loadEditor(k);if(k==='perfil')renderEditor(ds.perfil??{});});
  }
  $('secoes').children[2].setAttribute('aria-current','true');loadEditor('ordens');notice('');
@@ -102,7 +178,7 @@ async function write(key,id,record){
  await sdk.set(key==='perfil'?base:id?sdk.child(base,id):sdk.push(base),record);
 }
 $('editor').addEventListener('submit',async e=>{
- e.preventDefault();if(busy||!canEdit())return;
+ e.preventDefault();if(active==='equipe'){await submitEquipe(e.currentTarget);return;}if(busy||!canEdit())return;
  const f=e.currentTarget;const record=Object.fromEntries([...new FormData(f)].map(([k,v])=>[k,v.trim()]));
  const key=active,id=editing, gen=generation;
  try{
@@ -143,7 +219,7 @@ async function start(){
   const cfg=confereFirebase(firebaseConfig);
   const dir='https://www.gstatic.com/firebasejs/12.17.0/';
   const [a,b,c]=await Promise.all([import(dir+'firebase-app.js'),import(dir+'firebase-auth.js'),import(dir+'firebase-database.js')]);
-  sdk={...b,...c};
+  sdk={...a,...b,...c};
   const app=a.initializeApp(cfg,'OficinaValencio');
   auth=sdk.getAuth(app);await sdk.setPersistence(auth,sdk.browserSessionPersistence);db=sdk.getDatabase(app);
   $('modo').textContent='Entre com a conta autorizada da oficina.';$('login').hidden=false;
@@ -157,12 +233,16 @@ async function start(){
     if(!['superadmin','gestor','leitura'].includes(r)){sdk.signOut(auth).catch(()=>{});notice('Conta sem função na oficina.',true);return;}
     if(user&&role===r)return;
     stops.splice(0).forEach(fn=>fn());ds={};editing='';user=u;role=r;showDesk();
+    if(r==='superadmin')stops.push(sdk.onValue(sdk.ref(db,'equipe'),s=>{
+     if(gen!==generation||role!=='superadmin')return;
+     ds.equipe=s.val()??{};if(active==='equipe')renderEquipeList();
+    },e=>{if(gen===generation&&active==='equipe')notice(safeError(e),true);}));
     for(const k of ['clientes','veiculos','ordens','cotacoes','perfil']){
      const base=sdk.ref(db,'oficina/'+k);
      const ref=k==='perfil'?base:sdk.query(base,sdk.limitToLast(100));
      stops.push(sdk.onValue(ref,snapshot=>{
       if(gen!==generation)return;ds[k]=snapshot.val()??{};
-      for(const el of $('editor').querySelectorAll('select'))fillSelect(el,el.name,el.value);
+      if(active!=='equipe')for(const el of $('editor').querySelectorAll('select'))fillSelect(el,el.name,el.value);
       if(k==='perfil'&&active==='perfil'&&!$('editor').contains(document.activeElement))renderEditor(ds.perfil);
       renderList();
      },e=>{delete ds[k];renderList();notice(safeError(e),true);}));
