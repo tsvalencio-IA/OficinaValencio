@@ -1,3 +1,4 @@
+import {qtdFiscal,subtotalItem,chaveItem} from './nfe.mjs';
 import {money,total,cents} from './core.mjs';
 import {respostaPecas} from './inventory.mjs';
 import {quadro,fase,buscarOrdens,resumoCaixa,itensDaGrade,responderOficina,dataLocal} from './desk-core.mjs';
@@ -55,34 +56,48 @@ export function montarItens(root,itens,editavel){
  for(const k of ['Tipo','Descrição','Qtd.','Unitário','Subtotal','Ação'])el(header,'th',k);
  const body=el(tabela,'tbody'),panel=el(root,'div',undefined,'actions');
  const totais=el(panel,'strong','Total: '+money(0));
- const linhas=()=>Array.from(body.querySelectorAll('tr')).map(row=>Object.fromEntries(Array.from(row.querySelectorAll('[data-col]')).map(i=>[i.dataset.col,i.value])));
+ const xmlPorLinha=new WeakMap();
+ const ficha=row=>Object.fromEntries(Array.from(row.querySelectorAll('[data-col]')).map(i=>[i.dataset.col,i.value]));
+ const linhas=()=>Array.from(body.querySelectorAll('tr')).map(row=>({...ficha(row),nf:xmlPorLinha.get(row)}));
  const atualizar=()=>{
   let soma=0;
   for(const [i,row] of Array.from(body.children).entries()){
-   const d=linhas()[i];let calc;
-   try{calc=cents(d.valor)*(Number(d.qtd)>0?Number(d.qtd):0);}catch{calc=null;}
+   const d=ficha(row);let calc;
+   try{calc=subtotalItem({centavos:cents(d.valor),qtd:d.qtd});}catch{calc=null;}
    if(calc!==null)soma+=calc;row.querySelector('[data-sub]').textContent=calc===null?'—':money(calc);
   }
   totais.textContent='Total: '+money(soma);
  };
  function nova(d={}){
   if(body.children.length>=60)return;
-  const row=el(body,'tr');const cd=label=>{const td=el(row,'td');td.dataset.label=label;return td;};
+  const row=el(body,'tr');if(d.nf)xmlPorLinha.set(row,d.nf);const cd=label=>{const td=el(row,'td');td.dataset.label=label;return td;};
   const tipo=el(cd('Tipo'),'select');tipo.dataset.col='tipo';tipo.setAttribute('aria-label','Tipo do item');
   for(const [v,n] of [['P','Peça'],['S','Serviço']])el(tipo,'option',n).value=v;tipo.value=d.tipo??'P';
   const addCampo=(k,l,v)=>{const i=el(cd(l),'input');i.dataset.col=k;i.setAttribute('aria-label',l);i.value=v;return i;};
   addCampo('desc','Descrição',d.desc??'').maxLength=120;
-  const qtd=addCampo('qtd','Quantidade',d.qtd??'1');qtd.type='number';qtd.min='1';qtd.max='999';qtd.step='1';
+  if(d.nf){tipo.disabled=true;el(row.children[1],'small','NF-e '+d.nf.numero+' · '+d.nf.fornecedor+' · '+d.nf.unidade+' · Custo fiscal '+money(d.nf.custoXmlCentavos),'xml-origem');}
+  const qtd=addCampo('qtd','Quantidade',d.qtd??'1');qtd.type='number';qtd.min='0.0001';qtd.max='9999.9999';qtd.step='0.0001';
   addCampo('valor','Valor unitário (R$)',d.centavos==null?'':(d.centavos/100).toFixed(2).replace('.',',')).inputMode='decimal';
   const sub=cd('Subtotal');sub.dataset.sub='';
   const remove=btn(cd('Ação'),'Remover',()=>{row.remove();atualizar();});remove.disabled=!editavel;
-  for(const i of row.querySelectorAll('[data-col]'))i.disabled=!editavel;
+  for(const i of row.querySelectorAll('[data-col]'))i.disabled=!editavel||(!!d.nf&&i.dataset.col==='tipo');
   atualizar();
  }
  for(const i of Object.values(itens??{}))nova(i);
  if(!body.children.length&&editavel)nova();
  if(editavel)btn(panel,'+ Adicionar item',()=>nova());
- tabela.addEventListener('input',atualizar);return ()=>itensDaGrade(linhas());
+ tabela.addEventListener('input',atualizar);
+ const ler=()=>itensDaGrade(linhas());
+ ler.chaves=()=>new Set(linhas().map(chaveItem).filter(Boolean));
+ ler.adicionar=novos=>{
+  const rows=[...body.children],blank=rows.length===1&&!ficha(rows[0]).desc.trim()&&!ficha(rows[0]).valor.trim();
+  const ch=ler.chaves(), dentro=novos.filter(n=>{const k=chaveItem(n);if(ch.has(k))return false;ch.add(k);return true;});
+  if(body.children.length-(blank?1:0)+dentro.length>60)throw Error('A OS comporta até 60 itens. Selecione menos peças.');
+  if(blank&&dentro.length)rows[0].remove();
+  for(const item of dentro)nova(item);
+  return dentro.length;
+ };
+ return ler;
 }
 export function montarCaixa(root,api){
  const cap=el(root,'header',undefined,'desk-head');const b=el(cap,'div');el(b,'small','ACESSO RESTRITO AO GESTOR GERAL','desk-kicker');el(b,'h1','Financeiro / Caixa');

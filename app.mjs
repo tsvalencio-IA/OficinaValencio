@@ -4,18 +4,21 @@ import {firebaseConfig} from './config.mjs';
 import {statusOS,dataLocal} from './desk-core.mjs';
 import {montarPainel,montarItens,montarCaixa,montarAssistente} from './desk.mjs';
 import {montarEstoque,chavePeca,movimenta} from './inventory.mjs';
+import {montarClientes,montarNFe,normaliza} from './cadastro-nfe.mjs';
+import {subtotalItem} from './nfe.mjs';
+import {montarRecebiveis} from './recebiveis.mjs';
 const $=id=>document.getElementById(id);
 function add(root,tag,value,cls){const el=document.createElement(tag);if(value!==undefined)el.textContent=value;if(cls)el.className=cls;root.append(el);return el;}
-const title={patio:'Pátio / OS',clientes:'Clientes',veiculos:'Veículos',ordens:'Ordens de serviço',cotacoes:'Cotação de peças',estoque:'Estoque',caixa:'Financeiro',assistente:'IA interna',perfil:'Configurações',equipe:'Equipe'};
+const title={clientes:'Ficha do cliente',patio:'Pátio / OS',cadastro:'Clientes',veiculos:'Veículos',ordens:'Ordens de serviço',cotacoes:'Cotação de peças',estoque:'Estoque',caixa:'Caixa',recebiveis:'Financeiro / Boletos',assistente:'IA interna',perfil:'Configurações',equipe:'Equipe'};
 const fields={
- clientes:[['nome','Nome'],['telefone','Telefone','tel',false]],
+ clientes:[['nome','Nome'],['telefone','Telefone / WhatsApp','tel',false],['documento','CPF/CNPJ','text',false],['email','E-mail','email',false],['endereco','Endereço','text',false]],
  veiculos:[['clienteId','Cliente','select'],['tipo','Tipo de veículo'],['marca','Marca'],['modelo','Modelo'],['placa','Placa'],['ano','Ano','text',false],['km','Quilometragem','number',false]],
  ordens:[['veiculoId','Veículo / cliente','select'],['data','Data de realização','date'],['status','Status','select'],['km','Quilometragem na realização','number',false],['queixa','Queixa','textarea',false],['diagnostico','Diagnóstico','textarea',false],['linhas','Itens da OS','textarea']],
  cotacoes:[['ordemId','Ordem de serviço (opcional)','select',false],['referencia','Referência exata (peça avulsa e kit usam códigos diferentes)'],['descricao','Peça ou kit'],['fornecedor','Fornecedor'],['preco','Preço unitário (deixe vazio se pendente)','text',false]],
  perfil:[['nome','Nome no cabeçalho'],['telefone','Telefone','tel',false],['endereco','Endereço','text',false],['pix','Chave Pix','text',false]]
 };
 let painelAtualiza=null,lerGrade=null,estoquePref=null,cotacaoDaOS=null;
-const centrais=new Set(['patio','caixa','assistente','estoque']);
+const centrais=new Set(['patio','caixa','assistente','estoque','cadastro','recebiveis']);
 let active='patio', editing='', demo=false, ds={}, db, sdk, auth, user, role, stops=[], roleStop, busy=false, equipeBusy=false, generation=0;
 const memory={};
 const canEdit=()=>demo||['gestor','superadmin'].includes(role);
@@ -43,14 +46,33 @@ function loadEditor(key){
  }
  if(!centrais.has(key)){renderEditor(key==='perfil'?(ds.perfil??{}):key==='cotacoes'&&cotacaoDaOS?{ordemId:cotacaoDaOS}:{});renderList();return;}
  const root=$('centro');
- const base={getOrdens:()=>records('ordens'),getCaixa:()=>records('caixa'),getEstoque:()=>records('estoque'),edita:canEdit(),erro:e=>e?.code?safeError(e):e?.message||'Não foi possível confirmar a gravação.'};
+ const base={getOrdens:()=>records('ordens'),getCaixa:caixaComCreditos,getEstoque:()=>records('estoque'),edita:canEdit(),erro:e=>e?.code?safeError(e):e?.message||'Não foi possível confirmar a gravação.'};
+ if(key==='cadastro')painelAtualiza=montarClientes(root,{...base,pronto:()=>ds.clientes!==undefined&&ds.veiculos!==undefined,clientes:()=>records('clientes'),veiculos:()=>records('veiculos'),ordens:()=>records('ordens'),novo:()=>loadEditor('clientes'),editar:(id,c)=>{loadEditor('clientes');edit(id,c);},cadastrarVeiculo:id=>{loadEditor('veiculos');renderEditor({clienteId:id});},novaOs:id=>{loadEditor('ordens');renderEditor({veiculoId:id});},abrir:(id,o)=>{loadEditor('ordens');edit(id,o);}});
  if(key==='patio')painelAtualiza=montarPainel(root,{...base,ready:()=>demo||ds.ordens!==undefined,nova:()=>{loadEditor('ordens');},abrir:(id,o)=>{loadEditor('ordens');edit(id,o);}});
- if(key==='caixa'&&role==='superadmin')painelAtualiza=montarCaixa(root,{...base,ready:()=>ds.caixa!==undefined,lancar:gravarCaixa});
- if(key==='assistente')montarAssistente(root,{...base,isAdmin:role==='superadmin',osProntas:()=>ds.ordens!==undefined,caixaPronto:()=>ds.caixa!==undefined,estoquePronto:()=>ds.estoque!==undefined});
+ if(key==='recebiveis'&&role==='superadmin')painelAtualiza=montarRecebiveis(root,{pronto:()=>ds.recebiveis!==undefined&&ds.ordens!==undefined&&ds.caixa!==undefined,ordens:()=>records('ordens'),planos:()=>records('recebiveis'),mudar:gravarRecebivel});
+ if(key==='caixa'&&role==='superadmin')painelAtualiza=montarCaixa(root,{...base,ready:()=>ds.caixa!==undefined&&ds.recebiveis!==undefined,lancar:gravarCaixa});
+ if(key==='assistente')montarAssistente(root,{...base,isAdmin:role==='superadmin',osProntas:()=>ds.ordens!==undefined,caixaPronto:()=>ds.caixa!==undefined&&ds.recebiveis!==undefined,estoquePronto:()=>ds.estoque!==undefined});
  if(key==='estoque'){painelAtualiza=montarEstoque(root,{...base,pronto:()=>ds.estoque!==undefined,pecas:()=>records('estoque'),veiculos:()=>records('veiculos'),gravar:gravarEstoque},estoquePref??{});estoquePref=null;}
+}
+function caixaComCreditos(){
+ const linhas=records('caixa');
+ for(const [id,p] of records('recebiveis'))for(const item of Object.values(p.parcelas??{})){
+  for(const [eid,x] of Object.entries(item.pagamentos??{}))if(x.creditadoEm)linhas.push(['credito-'+eid,{ordemId:id,tipo:'recebimento',data:x.creditadoEm,centavos:x.centavos,forma:x.forma,descricao:'Crédito confirmado · '+x.pagador}]);
+ }
+ return linhas;
+}
+async function gravarRecebivel(id,alterar){
+ if(!user||role!=='superadmin'||ds.recebiveis===undefined||ds.caixa===undefined)throw Error('Só o gestor geral pode alterar cobranças.');
+ const uid=user.uid;
+ const r=await sdk.runTransaction(sdk.ref(db,'oficina/recebiveis/'+id),ant=>{
+  if(!ant&&records('caixa').some(([,m])=>m.ordemId===id&&m.tipo==='recebimento'))throw Error('A OS já tem um recebimento manual no caixa. Confira antes de criar outra cobrança.');
+  return alterar(ant,{updatedAt:sdk.serverTimestamp(),updatedBy:uid});
+ },{applyLocally:false});
+ if(!r.committed)throw Error('Alteração não confirmada pelo Firebase.');
 }
 async function gravarCaixa(dados){
  if(!user||role!=='superadmin')throw Error('Só o gestor geral pode movimentar o caixa.');
+ if(dados.tipo==='recebimento'&&dados.ordemId&&ds.recebiveis?.[dados.ordemId])throw Error('Esta OS já tem cobrança. Registre o pagamento e confirme o crédito em Financeiro / Boletos.');
  if(dados.data>dataLocal())throw Error('Não registre um recebimento ou despesa com data futura.');
  await sdk.set(sdk.push(sdk.ref(db,'oficina/caixa')),{...dados,updatedAt:sdk.serverTimestamp(),updatedBy:user.uid});
 }
@@ -68,6 +90,7 @@ function renderEditor(existing={}){
  if(active==='equipe'){renderEquipeEditor();return;}
  const f=$('editor');lerGrade=null;f.replaceChildren();$('titulo').textContent=title[active]+(editing?' · editar':'');
  $('busca-wrap').hidden=active==='perfil';
+ if(active==='clientes')actions(add(f,'div',undefined,'actions'),'Voltar à pesquisa de clientes',()=>loadEditor('cadastro'));
  if(active==='cotacoes'&&cotacaoDaOS){const o=ds.ordens?.[cotacaoDaOS];const linha=add(f,'div',undefined,'os-cotacao');add(linha,'strong','Cotação da OS · '+(o?.veiculo.placa??cotacaoDaOS));if(o)actions(linha,'Voltar à OS',()=>{const id=cotacaoDaOS;loadEditor('ordens');edit(id,o);});}
  for(const [name,label,kind='text',needed=true] of fields[active]){
   if(name==='linhas')continue;
@@ -79,12 +102,22 @@ function renderEditor(existing={}){
   let v=existing[name]??(name==='data'?dataLocal():undefined);
   if(name==='linhas'&&existing.itens)v=Object.values(existing.itens).map(i=>[i.tipo,i.desc,i.qtd,(i.centavos/100).toFixed(2)].join('; ')).join('\n');
   if(name==='preco'&&existing.centavos>=0)v=(existing.centavos/100).toFixed(2);
-  if(kind==='select')fillSelect(el,name,v??(name==='status'?'Triagem':''));
+  if(kind==='select'){
+   fillSelect(el,name,v??(name==='status'?'Triagem':''));
+   if(name==='veiculoId'||name==='clienteId'){
+    const filtro=add(l,'input');filtro.type='search';filtro.placeholder=name==='veiculoId'?'Filtrar pela placa ou nome do cliente':'Filtrar pelo nome do cliente';
+    filtro.setAttribute('aria-label',filtro.placeholder);
+    l.insertBefore(filtro,el);
+    const reaplica=()=>{const t=normaliza(filtro.value),escolhido=el.value;fillSelect(el,name,escolhido);for(const op of el.options){op.hidden=!!t&&!!op.value&&op.value!==escolhido&&!normaliza(op.textContent).includes(t)&&!normaliza(op.textContent).replace(/-/g,'').includes(t.replace(/-/g,''));}};
+    filtro.addEventListener('input',reaplica);
+   }
+  }
   else el.value=v??'';
  }
  if(active==='ordens'){
   if(editing)actions(add(f,'div',undefined,'os-cotacao'),'Cotar peças desta OS',()=>{cotacaoDaOS=editing;loadEditor('cotacoes');});
-  lerGrade=montarItens(f,existing.itens,canEdit());
+  const grade=montarItens(f,existing.itens,canEdit());lerGrade=grade;
+  if(canEdit())montarNFe(f,grade);
  }
  if(active==='cotacoes')add(f,'p','O comparador agrupa apenas pela referência que você informou. Confira a equivalência antes de usar o menor preço.');
  if(canEdit()&&(active!=='perfil'||demo||role==='superadmin')){
@@ -113,7 +146,7 @@ function printOrder(o,id){
   const items=Object.values(o.itens??{}).filter(i=>i.tipo===tipo);if(!items.length)continue;
   add(box,'h3',label);const t=add(box,'table'), th=add(add(t,'thead'),'tr');
   for(const h of ['DESCRIÇÃO','QTD.','UNITÁRIO','SUBTOTAL'])add(th,'th',h);
-  const body=add(t,'tbody');for(const i of items){const tr=add(body,'tr');for(const value of [i.desc,i.qtd,money(i.centavos),money(i.centavos*i.qtd)])add(tr,'td',value);}
+  const body=add(t,'tbody');for(const i of items){const tr=add(body,'tr');for(const value of [i.desc,i.qtd.toLocaleString('pt-BR',{maximumFractionDigits:4}),money(i.centavos),money(subtotalItem(i))])add(tr,'td',value);}
  }
  const p=add(box,'div',undefined,'pix');const totalRow=add(p,'div',undefined,'print-total');
  add(totalRow,'strong',oficina.pix?'PAGAMENTO VIA PIX':'VALOR TOTAL');add(totalRow,'b',money(total(o.itens)));
@@ -223,7 +256,8 @@ function showDesk(){
  $('sessao').textContent=demo?'DEMONSTRAÇÃO · apenas dados fictícios; nada é enviado ou salvo.':'Banco da oficina · '+role;
  $('secoes').replaceChildren();
  for(const [k,n] of Object.entries(title)){
-  if(k==='caixa'&&role!=='superadmin')continue;
+  if(k==='clientes')continue;
+  if(['caixa','recebiveis'].includes(k)&&role!=='superadmin')continue;
   if(k==='estoque'&&demo)continue;
   if((k==='perfil'&&!demo&&role!=='superadmin')||(k==='equipe'&&(demo||role!=='superadmin')))continue;
   const btn=actions($('secoes'),n,()=>loadEditor(k));btn.dataset.modulo=k;
@@ -252,6 +286,7 @@ $('editor').addEventListener('submit',async e=>{
    const preserva=old?.veiculoId===record.veiculoId;
    const c=v&&cliente(v.clienteId);
    if(!preserva&&(!v||!c))throw Error('Selecione um veículo com cliente.');
+   record.clienteId=(preserva?old?.clienteId:null)??v?.clienteId??null;
    record.cliente=preserva?old.cliente:{nome:c.nome,telefone:c.telefone||''};
    record.veiculo=preserva?old.veiculo:{tipo:v.tipo,marca:v.marca,modelo:v.modelo,ano:v.ano||'',placa:v.placa};
    record.oficina=preserva?old.oficina:(ds.perfil??{nome:'Auto Elétrico e Mecânica Valêncio'});
@@ -262,7 +297,7 @@ $('editor').addEventListener('submit',async e=>{
  }catch(err){notice(err.message,true);return;}
  busy=true;
  const save=f.querySelector('button:not([type=button])');if(save)save.disabled=true;
- try{await write(key,id,record);if(gen===generation){notice(demo?'Salvo só nesta demonstração.':'Salvo no Realtime Database.');if(active===key){editing='';renderEditor(key==='perfil'?record:key==='cotacoes'&&cotacaoDaOS?{ordemId:cotacaoDaOS}:{});renderList();}}}
+ try{await write(key,id,record);if(gen===generation){notice(demo?'Salvo só nesta demonstração.':'Salvo no Realtime Database.');if(active==='clientes'&&key==='clientes'){loadEditor('cadastro');return;}if(active===key){editing='';renderEditor(key==='perfil'?record:key==='cotacoes'&&cotacaoDaOS?{ordemId:cotacaoDaOS}:{});renderList();}}}
  catch(err){if(gen===generation)notice(safeError(err),true);}
  finally{busy=false;if(save)save.disabled=false;const current=$('editor').querySelector('button[type=submit]')??$('editor').querySelector('button:not([type=button])');if(current)current.disabled=false;}
 });
@@ -296,9 +331,9 @@ async function start(){
      if(gen!==generation||role!=='superadmin')return;
      ds.equipe=s.val()??{};if(active==='equipe')renderEquipeList();
     },e=>{if(gen===generation&&active==='equipe')notice(safeError(e),true);}));
-    for(const k of ['clientes','veiculos','ordens','cotacoes','perfil','estoque',...(r==='superadmin'?['caixa']:[])]){
+    for(const k of ['clientes','veiculos','ordens','cotacoes','perfil','estoque',...(r==='superadmin'?['caixa','recebiveis']:[])]){
      const base=sdk.ref(db,'oficina/'+k);
-     const ref=['perfil','caixa','estoque'].includes(k)?base:sdk.query(base,sdk.limitToLast(100));
+     const ref=['perfil','caixa','estoque','clientes','veiculos','recebiveis'].includes(k)?base:sdk.query(base,sdk.limitToLast(100));
      stops.push(sdk.onValue(ref,snapshot=>{
       if(gen!==generation)return;ds[k]=snapshot.val()??{};
       if(active!=='equipe'&&!centrais.has(active))for(const el of $('editor').querySelectorAll('select'))fillSelect(el,el.name,el.value);

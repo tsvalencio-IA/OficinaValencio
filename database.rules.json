@@ -48,6 +48,15 @@
           },
           "$outro": {
             ".validate": "false"
+          },
+          "documento": {
+            ".validate": "newData.isString() && newData.val().length <= 25"
+          },
+          "email": {
+            ".validate": "newData.isString() && newData.val().length <= 180"
+          },
+          "endereco": {
+            ".validate": "newData.isString() && newData.val().length <= 180"
           }
         }
       },
@@ -172,13 +181,43 @@
                 ".validate": "newData.isString() && newData.val().length <= 120"
               },
               "qtd": {
-                ".validate": "newData.isNumber() && newData.val() >= 1 && newData.val() <= 999 && newData.val() % 1 === 0"
+                ".validate": "newData.isNumber() && newData.val() >= 0.0001 && newData.val() <= 9999.9999"
               },
               "centavos": {
                 ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 999999999 && newData.val() % 1 === 0"
               },
               "$outro": {
                 ".validate": "false"
+              },
+              "nf": {
+                ".validate": "newData.hasChildren(['chave','numero','item','referencia','unidade','fornecedor','custoXmlCentavos','custoUnit']) && newData.parent().child('tipo').val() === 'P'",
+                "chave": {
+                  ".validate": "newData.isString() && newData.val().matches(/^[0-9]{44}$/)"
+                },
+                "numero": {
+                  ".validate": "newData.isString() && newData.val().matches(/^[0-9]{1,9}$/)"
+                },
+                "item": {
+                  ".validate": "newData.isNumber() && newData.val() >= 1 && newData.val() <= 999 && newData.val() % 1 === 0"
+                },
+                "referencia": {
+                  ".validate": "newData.isString() && newData.val().length <= 100 && newData.val().length > 0"
+                },
+                "unidade": {
+                  ".validate": "newData.isString() && newData.val().length <= 10 && newData.val().length > 0"
+                },
+                "fornecedor": {
+                  ".validate": "newData.isString() && newData.val().length <= 120 && newData.val().length > 0"
+                },
+                "custoXmlCentavos": {
+                  ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 999999999 && newData.val() % 1 === 0"
+                },
+                "custoUnit": {
+                  ".validate": "newData.isString() && newData.val().matches(/^[0-9]{1,10}(\\.[0-9]{1,10})?$/)"
+                },
+                "$outro": {
+                  ".validate": "false"
+                }
               }
             }
           },
@@ -190,6 +229,9 @@
           },
           "$outro": {
             ".validate": "false"
+          },
+          "clienteId": {
+            ".validate": "newData.isString() && (data.val() === newData.val() || root.child('oficina/veiculos').child(newData.parent().child('veiculoId').val()).child('clienteId').val() === newData.val())"
           }
         }
       },
@@ -228,7 +270,7 @@
         ".read": "auth != null && (root.child('acessos').child(auth.uid).val() === 'superadmin')",
         "$id": {
           ".write": "auth != null && (root.child('acessos').child(auth.uid).val() === 'superadmin') && !data.exists() && newData.exists()",
-          ".validate": "newData.hasChildren(['tipo','data','centavos','forma','descricao','updatedAt','updatedBy'])",
+          ".validate": "newData.hasChildren(['tipo','data','centavos','forma','descricao','updatedAt','updatedBy']) && (newData.child('tipo').val() !== 'recebimento' || !newData.hasChild('ordemId') || !root.child('oficina/recebiveis').child(newData.child('ordemId').val()).exists())",
           "tipo": {
             ".validate": "newData.val() === 'recebimento' || newData.val() === 'despesa'"
           },
@@ -304,6 +346,95 @@
               },
               "cotacaoId": {
                 ".validate": "newData.isString() && root.child('oficina/cotacoes').child(newData.val()).exists()"
+              },
+              "$outro": {
+                ".validate": "false"
+              }
+            }
+          },
+          "$outro": {
+            ".validate": "false"
+          }
+        }
+      },
+      "recebiveis": {
+        ".read": "auth != null && root.child('acessos').child(auth.uid).val() === 'superadmin'",
+        "$os": {
+          ".write": "auth != null && root.child('acessos').child(auth.uid).val() === 'superadmin' && newData.exists() && root.child('oficina/ordens').child($os).exists()",
+          ".validate": "newData.hasChildren(['ordemId','cliente','placa','totalCentavos','parcelas','updatedAt','updatedBy']) && newData.child('ordemId').val() === $os",
+          "ordemId": {
+            ".validate": "newData.isString() && newData.val() === $os"
+          },
+          "cliente": {
+            ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 120"
+          },
+          "placa": {
+            ".validate": "newData.isString() && newData.val().matches(/^[A-Z]{3}[0-9][A-Z0-9][0-9]{2}$/)"
+          },
+          "totalCentavos": {
+            ".validate": "newData.isNumber() && newData.val() >= 1 && newData.val() <= 999999999 && newData.val() % 1 === 0 && (!data.exists() || data.val() === newData.val())"
+          },
+          "updatedAt": {
+            ".validate": "newData.val() === now"
+          },
+          "updatedBy": {
+            ".validate": "newData.val() === auth.uid"
+          },
+          "comissao": {
+            ".validate": "newData.hasChildren(['responsavel','bps'])",
+            "responsavel": {
+              ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 120"
+            },
+            "bps": {
+              ".validate": "newData.isNumber() && newData.val() >= 1 && newData.val() <= 10000 && newData.val() % 1 === 0"
+            },
+            "$outro": {
+              ".validate": "false"
+            }
+          },
+          "parcelas": {
+            "$p": {
+              ".validate": "$p.matches(/^p(0[1-9]|[1-5][0-9]|60)$/) && newData.hasChildren(['centavos','vencimento','forma'])",
+              "centavos": {
+                ".validate": "newData.isNumber() && newData.val() >= 1 && newData.val() <= 999999999 && newData.val() % 1 === 0 && (!data.exists() || data.val() === newData.val())"
+              },
+              "vencimento": {
+                ".validate": "newData.isString() && newData.val().matches(/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/) && (!data.exists() || data.val() === newData.val())"
+              },
+              "forma": {
+                ".validate": "newData.val() === 'boleto' || newData.val() === 'pix' || newData.val() === 'cartao' || newData.val() === 'dinheiro' || newData.val() === 'transferencia' || newData.val() === 'outro'"
+              },
+              "codigoBoleto": {
+                ".validate": "newData.isString() && newData.val().matches(/^[0-9]{47,48}$/) && newData.parent().child('forma').val() === 'boleto'"
+              },
+              "pagamentos": {
+                "$evt": {
+                  ".validate": "newData.hasChildren(['pagador','centavos','pagoEm','forma'])",
+                  "pagador": {
+                    ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 120"
+                  },
+                  "centavos": {
+                    ".validate": "newData.isNumber() && newData.val() >= 1 && newData.val() <= 999999999 && newData.val() % 1 === 0"
+                  },
+                  "pagoEm": {
+                    ".validate": "newData.isString() && newData.val().matches(/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/)"
+                  },
+                  "forma": {
+                    ".validate": "newData.val() === 'boleto' || newData.val() === 'pix' || newData.val() === 'cartao' || newData.val() === 'dinheiro' || newData.val() === 'transferencia' || newData.val() === 'outro'"
+                  },
+                  "creditoPrevisto": {
+                    ".validate": "newData.isString() && newData.val().matches(/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/) && newData.val() >= newData.parent().child('pagoEm').val()"
+                  },
+                  "creditadoEm": {
+                    ".validate": "newData.isString() && newData.val().matches(/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/) && newData.val() >= newData.parent().child('pagoEm').val()"
+                  },
+                  "referencia": {
+                    ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 90"
+                  },
+                  "$outro": {
+                    ".validate": "false"
+                  }
+                }
               },
               "$outro": {
                 ".validate": "false"

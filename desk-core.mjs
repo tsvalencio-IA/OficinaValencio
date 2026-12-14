@@ -1,3 +1,4 @@
+import {qtdFiscal} from './nfe.mjs';
 import {money,total,cents,etapas} from './core.mjs';
 export const quadro=['Triagem','Orçamento','Orç. enviado','Aprovado','Em serviço','Pronto / Caixa','Entregue'];
 const legacy={'Aberta':'Triagem','Em execução':'Em serviço','Concluída':'Pronto / Caixa','Aguardando peças':'Em serviço'};
@@ -18,10 +19,10 @@ export function resumoCaixa(movimentos,inicio,fim){
 }
 export function itensDaGrade(linhas){
  if(!linhas.length||linhas.length>60)throw Error('Adicione de 1 a 60 itens.');
- return Object.fromEntries(linhas.map(({tipo,desc,qtd,valor},i)=>{
+ return Object.fromEntries(linhas.map(({tipo,desc,qtd,valor,nf},i)=>{
    const texto=String(desc??'').trim();
-   if(!['P','S'].includes(tipo)||!texto||texto.length>120||!/^[1-9]\d{0,2}$/.test(qtd))throw Error('Confira descrição e quantidade do item '+(i+1)+'.');
-   return ['i'+String(i).padStart(2,'0'),{tipo,desc:texto,qtd:Number(qtd),centavos:cents(valor)}];
+   if(!['P','S'].includes(tipo)||!texto||texto.length>120||qtdFiscal(qtd)===null)throw Error('Confira descrição e quantidade do item '+(i+1)+'.');
+   return ['i'+String(i).padStart(2,'0'),{tipo,desc:texto,qtd:qtdFiscal(qtd)/10000,centavos:cents(valor),...(nf?{nf}: {})}];
  }));
 }
 export function responderOficina(pergunta,{ordens,movimentos,hoje,financeiroDisponivel,ordensDisponiveis}){

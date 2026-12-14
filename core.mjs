@@ -1,3 +1,4 @@
+import {subtotalItem} from './nfe.mjs';
 export const etapas=['Aberta','Em execução','Aguardando peças','Concluída','Entregue'];
 export function cents(value){
  const s=String(value).trim().replace(',','.');
@@ -15,7 +16,7 @@ export function lerItens(text){
   return ['i'+String(i).padStart(2,'0'),{tipo:tipo.toUpperCase(),desc,qtd:+qtd,centavos:cents(valor)}];
  }));
 }
-export const total=itens=>Object.values(itens??{}).reduce((sum,i)=>sum+i.qtd*i.centavos,0);
+export const total=itens=>Object.values(itens??{}).reduce((sum,i)=>sum+subtotalItem(i),0);
 export function comparar(registros){
  const grupos=new Map();
  for (const r of registros){

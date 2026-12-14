@@ -26,3 +26,9 @@ Depois de publicar estas regras no Realtime Database e vincular o primeiro `supe
 
 ### Operação da oficina
 Pátio em sete colunas com leitura dos status já existentes, OS com grade de peças e serviços, cotação com entrada no estoque, histórico de compra/aplicação, caixa de acesso exclusivo do superadmin e assistente local de consultas verificáveis. Publique as regras RTDB desta versão antes de promover a aplicação. O Caixa não é a DRE contábil, e o assistente local não usa um modelo de linguagem nem envia dados para fora. Cadastros antigos do S.O.S. nunca são importados.
+
+### Cadastro, NF-e e contas a receber
+- A ficha interna pesquisa clientes por nome, documento, telefone, e-mail e placas dos veículos. Mostra histórico das OS recentes; não é um portal público.
+- A OS lê XML de NF-e modelo 55 no navegador, mostra produtos, custos e duplicatas do fornecedor. Importa somente peças selecionadas com preço de venda conferido, guarda a origem fiscal e evita duplicar chave/item dentro da mesma OS. Não valida a nota na SEFAZ e não dá entrada automática no estoque ou no contas a pagar.
+- Financeiro controla parcelas, linha digitável de boletos já emitidos, pagador, datas de pagamento e de crédito e comissão proporcional ao valor confirmado. Só o gestor geral acessa as cobranças. Créditos confirmados compõem o Caixa; o app não emite boleto bancário, não baixa banco automaticamente e não transfere comissão.
+- Publique as regras desta versão no ValencioNardim antes de promover a interface. Não reimporte dados para atualizar as regras.

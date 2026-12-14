@@ -60,3 +60,12 @@ main:has(#gestor:not([hidden])){max-width:100rem}
  #imprimir .print-foot{margin-top:25px;border-top:1px solid #afbecb;padding:4px 0;font-size:7.5pt;display:flex;justify-content:space-between;gap:8px}
 }
 .os-cotacao{display:flex;align-items:center;flex-wrap:wrap;gap:.5rem;padding:.65rem;margin:.65rem 0;background:#eaf3ef;border:1px solid #cbded4;border-radius:9px}
+
+.desk-clientes{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.3fr);gap:1rem}
+.desk-clientes>section{border:1px solid #cbded4;border-radius:12px;padding:1rem;min-width:0}
+.desk-clientes .row small{display:block;margin-top:.32rem}
+.os-nfe-itens{max-height:26rem;overflow:auto;margin:.65rem 0}
+.os-nfe-linha{display:grid;grid-template-columns:1.3fr 1fr minmax(9rem,.65fr);gap:.65rem;align-items:center;padding:.4rem;border-top:1px solid #d7e7dd}
+.os-nfe-linha input[type=checkbox]{width:auto;display:inline-block;margin-left:.55rem}
+.xml-origem{font-size:.73rem;display:block;color:#285849;overflow-wrap:anywhere}
+@media(max-width:720px){.desk-clientes,.os-nfe-linha{grid-template-columns:1fr}.os-nfe-linha{gap:.2rem}}
