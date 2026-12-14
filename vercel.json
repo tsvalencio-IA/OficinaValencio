@@ -1,7 +1,7 @@
 {
   "buildCommand": "node build.mjs",
   "outputDirectory": "dist",
-  "installCommand": "",
+  "installCommand": "npm ci --omit=optional --ignore-scripts --no-audit --no-fund",
   "framework": null,
   "headers": [
     {

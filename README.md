@@ -32,3 +32,8 @@ Pátio em sete colunas com leitura dos status já existentes, OS com grade de pe
 - A OS lê XML de NF-e modelo 55 no navegador, mostra produtos, custos e duplicatas do fornecedor. Importa somente peças selecionadas com preço de venda conferido, guarda a origem fiscal e evita duplicar chave/item dentro da mesma OS. Não valida a nota na SEFAZ e não dá entrada automática no estoque ou no contas a pagar.
 - Financeiro controla parcelas, linha digitável de boletos já emitidos, pagador, datas de pagamento e de crédito e comissão proporcional ao valor confirmado. Só o gestor geral acessa as cobranças. Créditos confirmados compõem o Caixa; o app não emite boleto bancário, não baixa banco automaticamente e não transfere comissão.
 - Publique as regras desta versão no ValencioNardim antes de promover a interface. Não reimporte dados para atualizar as regras.
+
+### Login e importação de OS em PDF
+A opção **Manter login neste aparelho** usa a persistência de sessão do Firebase; não grava a senha no aplicativo. O navegador pode oferecer seu gerenciador de senhas. Use **Sair** em dispositivos compartilhados.
+
+**Importar PDF de OS** lê localmente o PDF com texto no padrão da oficina, sugere o vínculo pela placa/nome e abre uma nova OS revisável. Não envia o PDF a terceiros, não sobrescreve cliente e não registra pagamentos. PDFs digitalizados (imagem) exigem OCR e não são suportados. As regras RTDB não mudam para esta versão.

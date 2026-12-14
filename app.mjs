@@ -7,9 +7,10 @@ import {montarEstoque,chavePeca,movimenta} from './inventory.mjs';
 import {montarClientes,montarNFe,normaliza} from './cadastro-nfe.mjs';
 import {subtotalItem} from './nfe.mjs';
 import {montarRecebiveis} from './recebiveis.mjs';
+import {montarImportacaoPDF} from './importar-pdf.mjs';
 const $=id=>document.getElementById(id);
 function add(root,tag,value,cls){const el=document.createElement(tag);if(value!==undefined)el.textContent=value;if(cls)el.className=cls;root.append(el);return el;}
-const title={clientes:'Ficha do cliente',patio:'Pátio / OS',cadastro:'Clientes',veiculos:'Veículos',ordens:'Ordens de serviço',cotacoes:'Cotação de peças',estoque:'Estoque',caixa:'Caixa',recebiveis:'Financeiro / Boletos',assistente:'IA interna',perfil:'Configurações',equipe:'Equipe'};
+const title={clientes:'Ficha do cliente',patio:'Pátio / OS',cadastro:'Clientes',veiculos:'Veículos',ordens:'Ordens de serviço',importarPDF:'Importar PDF de OS',cotacoes:'Cotação de peças',estoque:'Estoque',caixa:'Caixa',recebiveis:'Financeiro / Boletos',assistente:'IA interna',perfil:'Configurações',equipe:'Equipe'};
 const fields={
  clientes:[['nome','Nome'],['telefone','Telefone / WhatsApp','tel',false],['documento','CPF/CNPJ','text',false],['email','E-mail','email',false],['endereco','Endereço','text',false]],
  veiculos:[['clienteId','Cliente','select'],['tipo','Tipo de veículo'],['marca','Marca'],['modelo','Modelo'],['placa','Placa'],['ano','Ano','text',false],['km','Quilometragem','number',false]],
@@ -18,7 +19,7 @@ const fields={
  perfil:[['nome','Nome no cabeçalho'],['telefone','Telefone','tel',false],['endereco','Endereço','text',false],['pix','Chave Pix','text',false]]
 };
 let painelAtualiza=null,lerGrade=null,estoquePref=null,cotacaoDaOS=null;
-const centrais=new Set(['patio','caixa','assistente','estoque','cadastro','recebiveis']);
+const centrais=new Set(['patio','caixa','assistente','estoque','cadastro','recebiveis','importarPDF']);
 let active='patio', editing='', demo=false, ds={}, db, sdk, auth, user, role, stops=[], roleStop, busy=false, equipeBusy=false, generation=0;
 const memory={};
 const canEdit=()=>demo||['gestor','superadmin'].includes(role);
@@ -49,6 +50,7 @@ function loadEditor(key){
  const root=$('centro');
  const base={getOrdens:()=>records('ordens'),getCaixa:caixaComCreditos,getEstoque:()=>records('estoque'),edita:canEdit(),erro:e=>e?.code?safeError(e):e?.message||'Não foi possível confirmar a gravação.'};
  if(key==='cadastro')painelAtualiza=montarClientes(root,{...base,pronto:()=>ds.clientes!==undefined&&ds.veiculos!==undefined,clientes:()=>records('clientes'),veiculos:()=>records('veiculos'),ordens:()=>records('ordens'),novo:()=>loadEditor('clientes'),editar:(id,c)=>{loadEditor('clientes');edit(id,c);},cadastrarVeiculo:id=>{loadEditor('veiculos');renderEditor({clienteId:id});},novaOs:id=>{loadEditor('ordens');renderEditor({veiculoId:id});},abrir:(id,o)=>{loadEditor('ordens');edit(id,o);}});
+ if(key==='importarPDF'&&canEdit()&&!demo)montarImportacaoPDF(root,{pronto:()=>ds.clientes!==undefined&&ds.veiculos!==undefined&&ds.ordens!==undefined,clientes:()=>records('clientes'),veiculos:()=>records('veiculos'),ordens:()=>records('ordens'),abrir:(id,o)=>{loadEditor('ordens');edit(id,o);},cadastro:()=>loadEditor('cadastro'),cadastrarVeiculo:salvarVeiculoImportado,prepararOS:(id,pdf)=>{loadEditor('ordens');renderEditor({veiculoId:id,data:pdf.data,km:pdf.km,queixa:pdf.queixa,diagnostico:pdf.diagnostico,itens:pdf.itens});notice('Confira a nova ordem e clique em Salvar. O PDF não registrou pagamento.');}});
  if(key==='patio')painelAtualiza=montarPainel(root,{...base,ready:()=>demo||ds.ordens!==undefined,nova:()=>{loadEditor('ordens');},abrir:(id,o)=>{loadEditor('ordens');edit(id,o);}});
  if(key==='recebiveis'&&role==='superadmin')painelAtualiza=montarRecebiveis(root,{pronto:()=>ds.recebiveis!==undefined&&ds.ordens!==undefined&&ds.caixa!==undefined,ordens:()=>records('ordens'),planos:()=>records('recebiveis'),mudar:gravarRecebivel});
  if(key==='caixa'&&role==='superadmin')painelAtualiza=montarCaixa(root,{...base,ready:()=>ds.caixa!==undefined&&ds.recebiveis!==undefined,lancar:gravarCaixa});
@@ -70,6 +72,15 @@ async function gravarRecebivel(id,alterar){
   return alterar(ant,{updatedAt:sdk.serverTimestamp(),updatedBy:uid});
  },{applyLocally:false});
  if(!r.committed)throw Error('Alteração não confirmada pelo Firebase.');
+}
+async function salvarVeiculoImportado(dados){
+ if(!user||!canEdit()||demo||!ds.clientes?.[dados.clienteId])throw Error('Selecione um cliente existente.');
+ if(records('veiculos').some(([,v])=>v.placa===dados.placa))throw Error('A placa já está cadastrada.');
+ const novo=sdk.push(sdk.ref(db,'oficina/veiculos')),gen=generation;
+ await sdk.set(novo,{...dados,updatedAt:sdk.serverTimestamp(),updatedBy:user.uid});
+ if(gen!==generation)throw Error('Sessão encerrada. O veículo pode ter sido cadastrado.');
+ ds.veiculos={...ds.veiculos,[novo.key]:dados};
+ return novo.key;
 }
 async function gravarCaixa(dados){
  if(!user||role!=='superadmin')throw Error('Só o gestor geral pode movimentar o caixa.');
@@ -258,7 +269,7 @@ function showDesk(){
  $('secoes').replaceChildren();
  const seletorMobile=$('secoes-mobile');seletorMobile?.replaceChildren();
  for(const [k,n] of Object.entries(title)){
-  if(k==='clientes')continue;
+  if(k==='clientes'||(k==='importarPDF'&&(!canEdit()||demo)))continue;
   if(['caixa','recebiveis'].includes(k)&&role!=='superadmin')continue;
   if(k==='estoque'&&demo)continue;
   if((k==='perfil'&&!demo&&role!=='superadmin')||(k==='equipe'&&(demo||role!=='superadmin')))continue;
@@ -319,7 +330,7 @@ async function start(){
   const [a,b,c]=await Promise.all([import(dir+'firebase-app.js'),import(dir+'firebase-auth.js'),import(dir+'firebase-database.js')]);
   sdk={...a,...b,...c};
   const app=a.initializeApp(cfg,'OficinaValencio');
-  auth=sdk.getAuth(app);await sdk.setPersistence(auth,sdk.browserSessionPersistence);db=sdk.getDatabase(app);
+  auth=sdk.getAuth(app);db=sdk.getDatabase(app);
   $('modo').textContent='Entre com a conta autorizada da oficina.';$('login').hidden=false;
   sdk.onAuthStateChanged(auth,u=>{
    roleStop?.();roleStop=null;clearSession();
@@ -349,7 +360,7 @@ async function start(){
   });
   $('login').addEventListener('submit',async e=>{
    e.preventDefault();const f=e.currentTarget,b=f.querySelector('button'),v=new FormData(f);b.disabled=true;
-   try{await sdk.signInWithEmailAndPassword(auth,v.get('email'),v.get('senha'));f.reset();}catch(err){notice(safeError(err),true);}finally{b.disabled=false;}
+   try{await sdk.setPersistence(auth,v.get('permanecer')==='sim'?sdk.browserLocalPersistence:sdk.browserSessionPersistence);await sdk.signInWithEmailAndPassword(auth,String(v.get('email')).trim(),v.get('senha'));f.reset();}catch(err){notice(safeError(err),true);}finally{b.disabled=false;}
   });
  }catch(e){$('modo').textContent='Configuração inválida ou Firebase indisponível. Nenhum acesso foi iniciado.';notice(safeError(e),true);}
 }

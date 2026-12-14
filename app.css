@@ -103,3 +103,8 @@ input,select,textarea{min-width:0;max-width:100%}
  .grade-os tr{grid-template-columns:repeat(2,minmax(0,1fr))}
  .os-nfe-linha input[type=checkbox]{width:1.3rem;height:1.3rem;vertical-align:middle}
 }
+
+.confirmar-importacao{display:flex;align-items:center;gap:.65rem;min-height:42px}
+.confirmar-importacao input[type=checkbox]{display:inline-block;width:1.25rem;height:1.25rem;flex:0 0 auto;margin:0;accent-color:#17624a}
+#aviso-permanecer{color:#3d6152;margin:0 0 .4rem}
+.pdf-aviso{color:#73451a;border-left:3px solid #b46e30;padding-left:.55rem}
