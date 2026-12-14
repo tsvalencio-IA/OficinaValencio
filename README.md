@@ -1,1 +1,21 @@
-# OficinaValencio
+# Oficina Valêncio · gestor leve (prévia)
+ 
+Base funcional de homologação. Usa o fluxo de clientes → veículos → OS e a separação entre cotação e gestão observados no S.O.S. Valêncio, branch `oficial`, commit `6f90a3a662c751a6879c1fe6908b33a52674f398`. A interface e o armazenamento foram reestruturados, não é uma cópia integral. Não inclui integrações ou dados antigos, nem dependência do backend antigo. O comparador da prévia é manual; não usa IA nem o processamento de áudio do Valêncio OS.
+ 
+## Teste local
+ 
+1. Execute `python -m http.server 8000` nesta pasta.
+2. Abra http://localhost:8000 e clique em **Experimentar com dados fictícios**.
+3. Cadastre cliente e veículo fictícios, monte a OS, compare cotações pela referência exata e use **Imprimir / PDF**. A demonstração não grava nada e termina ao sair. Ela não é a oficina real.
+4. Testes de lógica: `node --test test/core.test.mjs`.
+ 
+## Ativação do banco novo (não feita nesta entrega)
+ 
+- Crie um projeto separado no Firebase, ative Authentication por e-mail/senha e Realtime Database em modo bloqueado. Não habilite escrita pública. Não copie a base antiga.
+- Configure a aplicação web do projeto no ambiente de homologação, em `config.mjs`. Não inclua segredo de serviço, senha, chave de terceiros ou dados de cliente no GitHub. Se usar implantação estática, proteja a administração com o login e as regras; nunca trate a config web como controle de acesso.
+- Aplique `database.rules.json` **somente no projeto novo**. Antes de dados reais, teste no emulador e com contas de teste que anônimo e usuário sem função não leem dados e que leitura não grava.
+- Crie o primeiro usuário no Firebase Authentication. Atribua `acessos/<UID> = "superadmin"` pelo console do projeto, com a conta proprietária. Os outros papéis são `gestor` e `leitura`. Não há cadastro aberto nem senha padrão; um usuário comum não pode alterar a própria função.
+- O painel Super Admin incluído edita o cabeçalho da oficina. A ligação ao Super Admin central existente não foi ativada; isso exigirá o novo projeto e validação separada, sem editar o legado agora.
+- Sirva por HTTPS para instalação pelo navegador no Windows; o manifesto não é um executável. Não há hospedagem nem instalação de produção nesta prévia. Mantenha a publicação e o projeto da oficina separados do S.O.S. original.
+ 
+A lista exibe até 100 registros recentes por seção. Antes de produção, validar paginação para o volume real, regras com emulador, concorrência de edição, instalação física, o PDF final e o fluxo de cotação do sistema anterior.
