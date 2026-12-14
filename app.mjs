@@ -1,9 +1,12 @@
 import {etapas,cents,money,lerItens,total,comparar,confereFirebase} from './core.mjs';
 import {funcoesEquipe,validaFuncionario,alteracaoEquipe,cadastrarEquipe} from './staff.mjs';
 import {firebaseConfig} from './config.mjs';
+import {statusOS,dataLocal} from './desk-core.mjs';
+import {montarPainel,montarItens,montarCaixa,montarAssistente} from './desk.mjs';
+import {montarEstoque,chavePeca,movimenta} from './inventory.mjs';
 const $=id=>document.getElementById(id);
 function add(root,tag,value,cls){const el=document.createElement(tag);if(value!==undefined)el.textContent=value;if(cls)el.className=cls;root.append(el);return el;}
-const title={clientes:'Clientes',veiculos:'Veículos',ordens:'Ordens de serviço',cotacoes:'Cotação',perfil:'Configurações',equipe:'Equipe'};
+const title={patio:'Pátio / OS',clientes:'Clientes',veiculos:'Veículos',ordens:'Ordens de serviço',cotacoes:'Cotação de peças',estoque:'Estoque',caixa:'Financeiro',assistente:'IA interna',perfil:'Configurações',equipe:'Equipe'};
 const fields={
  clientes:[['nome','Nome'],['telefone','Telefone','tel',false]],
  veiculos:[['clienteId','Cliente','select'],['tipo','Tipo de veículo'],['marca','Marca'],['modelo','Modelo'],['placa','Placa'],['ano','Ano','text',false],['km','Quilometragem','number',false]],
@@ -11,11 +14,13 @@ const fields={
  cotacoes:[['ordemId','Ordem de serviço (opcional)','select',false],['referencia','Referência exata (peça avulsa e kit usam códigos diferentes)'],['descricao','Peça ou kit'],['fornecedor','Fornecedor'],['preco','Preço unitário (deixe vazio se pendente)','text',false]],
  perfil:[['nome','Nome no cabeçalho'],['telefone','Telefone','tel',false],['endereco','Endereço','text',false],['pix','Chave Pix','text',false]]
 };
-let active='ordens', editing='', demo=false, ds={}, db, sdk, auth, user, role, stops=[], roleStop, busy=false, equipeBusy=false, generation=0;
+let painelAtualiza=null,lerGrade=null,estoquePref=null,cotacaoDaOS=null;
+const centrais=new Set(['patio','caixa','assistente','estoque']);
+let active='patio', editing='', demo=false, ds={}, db, sdk, auth, user, role, stops=[], roleStop, busy=false, equipeBusy=false, generation=0;
 const memory={};
 const canEdit=()=>demo||['gestor','superadmin'].includes(role);
 function notice(msg,bad=false){$('aviso').textContent=msg;$('aviso').classList.toggle('error',bad);}
-function clearSession(){stops.splice(0).forEach(fn=>fn());ds={};user=null;role=null;editing='';generation++;$('gestor').hidden=true;$('sair').hidden=true;$('entrada').hidden=false;$('imprimir').replaceChildren();$('imprimir').hidden=true;}
+function clearSession(){$('centro').replaceChildren();$('editor').replaceChildren();$('lista').replaceChildren();painelAtualiza=null;lerGrade=null;estoquePref=null;stops.splice(0).forEach(fn=>fn());ds={};user=null;role=null;editing='';generation++;$('gestor').hidden=true;$('sair').hidden=true;$('entrada').hidden=false;$('imprimir').replaceChildren();$('imprimir').hidden=true;}
 function safeError(e){const c=String(e?.code??'');return c.includes('permission')||c.includes('PERMISSION_DENIED')?'Acesso negado pelas regras da oficina.':c.startsWith('auth/')?'Não foi possível entrar. Confira a conta e a senha.':'Não foi possível concluir. Confira a conexão e a configuração.';}
 const records=(key)=>Object.entries(ds[key]??{}).reverse();
 const cliente=id=>ds.clientes?.[id];
@@ -24,29 +29,63 @@ function actions(root,name,fn){const b=add(root,'button',name,'alt');b.type='but
 function options(name){
  if(name==='clienteId')return records('clientes').map(([id,r])=>[id,r.nome]);
  if(name==='veiculoId')return records('veiculos').filter(([,r])=>cliente(r.clienteId)).map(([id,r])=>[id,r.placa+' · '+r.modelo+' · '+cliente(r.clienteId).nome]);
- if(name==='status')return etapas.map(s=>[s,s]);
+ if(name==='status')return statusOS.map(s=>[s,s]);
  if(name==='ordemId')return records('ordens').map(([id,r])=>[id,r.veiculo.placa+' · '+r.data]);
  return [];
 }
 function fillSelect(el,name,val){el.replaceChildren();add(el,'option','Selecione').value='';for(const [key,label] of options(name))add(el,'option',label).value=key;if(val&&![...el.options].some(o=>o.value===val))add(el,'option','Registro fora da lista atual').value=val;el.value=val??'';}
-function loadEditor(key){active=key;editing='';$('busca').value='';renderEditor();renderList();}
+function loadEditor(key){
+ if(key!=='cotacoes')cotacaoDaOS=null;
+ active=key;editing='';$('busca').value='';painelAtualiza=null;
+ $('centro').replaceChildren();$('centro').hidden=!centrais.has(key);$('workspace').hidden=centrais.has(key);
+ for(const [k,b] of [...$('secoes').querySelectorAll('button')].map(b=>[b.dataset.modulo,b])){
+  if(k===key)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');
+ }
+ if(!centrais.has(key)){renderEditor(key==='perfil'?(ds.perfil??{}):key==='cotacoes'&&cotacaoDaOS?{ordemId:cotacaoDaOS}:{});renderList();return;}
+ const root=$('centro');
+ const base={getOrdens:()=>records('ordens'),getCaixa:()=>records('caixa'),getEstoque:()=>records('estoque'),edita:canEdit(),erro:e=>e?.code?safeError(e):e?.message||'Não foi possível confirmar a gravação.'};
+ if(key==='patio')painelAtualiza=montarPainel(root,{...base,ready:()=>demo||ds.ordens!==undefined,nova:()=>{loadEditor('ordens');},abrir:(id,o)=>{loadEditor('ordens');edit(id,o);}});
+ if(key==='caixa'&&role==='superadmin')painelAtualiza=montarCaixa(root,{...base,ready:()=>ds.caixa!==undefined,lancar:gravarCaixa});
+ if(key==='assistente')montarAssistente(root,{...base,isAdmin:role==='superadmin',osProntas:()=>ds.ordens!==undefined,caixaPronto:()=>ds.caixa!==undefined,estoquePronto:()=>ds.estoque!==undefined});
+ if(key==='estoque'){painelAtualiza=montarEstoque(root,{...base,pronto:()=>ds.estoque!==undefined,pecas:()=>records('estoque'),veiculos:()=>records('veiculos'),gravar:gravarEstoque},estoquePref??{});estoquePref=null;}
+}
+async function gravarCaixa(dados){
+ if(!user||role!=='superadmin')throw Error('Só o gestor geral pode movimentar o caixa.');
+ if(dados.data>dataLocal())throw Error('Não registre um recebimento ou despesa com data futura.');
+ await sdk.set(sdk.push(sdk.ref(db,'oficina/caixa')),{...dados,updatedAt:sdk.serverTimestamp(),updatedBy:user.uid});
+}
+async function gravarEstoque(dados){
+ if(!user||!canEdit()||demo||ds.estoque===undefined)throw Error('Sem acesso atual ao estoque.');
+ const uid=user.uid,gen=generation;
+ const key=await chavePeca(dados.referencia);
+ if(gen!==generation||user.uid!==uid)throw Error('Sua sessão mudou. Entre novamente.');
+ const ref=sdk.ref(db,'oficina/estoque/'+key);
+ const id=sdk.push(sdk.child(ref,'movimentos')).key;
+ const r=await sdk.runTransaction(ref,p=>movimenta(p,dados,id,uid,sdk.serverTimestamp()),{applyLocally:false});
+ if(!r.committed)throw Error('Movimentação não confirmada.');
+}
 function renderEditor(existing={}){
  if(active==='equipe'){renderEquipeEditor();return;}
- const f=$('editor');f.replaceChildren();$('titulo').textContent=title[active]+(editing?' · editar':'');
+ const f=$('editor');lerGrade=null;f.replaceChildren();$('titulo').textContent=title[active]+(editing?' · editar':'');
  $('busca-wrap').hidden=active==='perfil';
+ if(active==='cotacoes'&&cotacaoDaOS){const o=ds.ordens?.[cotacaoDaOS];const linha=add(f,'div',undefined,'os-cotacao');add(linha,'strong','Cotação da OS · '+(o?.veiculo.placa??cotacaoDaOS));if(o)actions(linha,'Voltar à OS',()=>{const id=cotacaoDaOS;loadEditor('ordens');edit(id,o);});}
  for(const [name,label,kind='text',needed=true] of fields[active]){
+  if(name==='linhas')continue;
   const l=add(f,'label',label);const el=add(l,kind==='textarea'||kind==='select'?kind:'input');
   el.name=name;el.required=needed;el.disabled=!canEdit();el.maxLength=name==='linhas'?9500:(kind==='textarea'?2000:180);
   if(el.tagName==='INPUT')el.type=kind;
   if(kind==='number'){el.min='0';el.max='9999999';el.step='1';}
   if(name==='linhas')el.placeholder='P; Filtro de óleo; 1; 30,00\nS; Mão de obra; 1; 50,00';
-  let v=existing[name];
+  let v=existing[name]??(name==='data'?dataLocal():undefined);
   if(name==='linhas'&&existing.itens)v=Object.values(existing.itens).map(i=>[i.tipo,i.desc,i.qtd,(i.centavos/100).toFixed(2)].join('; ')).join('\n');
   if(name==='preco'&&existing.centavos>=0)v=(existing.centavos/100).toFixed(2);
-  if(kind==='select')fillSelect(el,name,v??(name==='status'?etapas[0]:''));
+  if(kind==='select')fillSelect(el,name,v??(name==='status'?'Triagem':''));
   else el.value=v??'';
  }
- if(active==='ordens')add(f,'p','P = peça. S = serviço. Separe os quatro campos por ponto e vírgula, um item por linha.');
+ if(active==='ordens'){
+  if(editing)actions(add(f,'div',undefined,'os-cotacao'),'Cotar peças desta OS',()=>{cotacaoDaOS=editing;loadEditor('cotacoes');});
+  lerGrade=montarItens(f,existing.itens,canEdit());
+ }
  if(active==='cotacoes')add(f,'p','O comparador agrupa apenas pela referência que você informou. Confira a equivalência antes de usar o menor preço.');
  if(canEdit()&&(active!=='perfil'||demo||role==='superadmin')){
   const row=add(f,'div',undefined,'actions');const b=add(row,'button','Salvar');b.disabled=busy;
@@ -56,27 +95,44 @@ function renderEditor(existing={}){
 function edit(id,r){editing=id;renderEditor(r);$('titulo').scrollIntoView({block:'start'});}
 function printOrder(o,id){
  const box=$('imprimir');box.replaceChildren();box.hidden=false;
- const head=add(box,'div',undefined,'print-head');add(head,'h1',o.oficina?.nome||'Auto Elétrico e Mecânica Valêncio');add(head,'p',[o.oficina?.telefone,o.oficina?.endereco].filter(Boolean).join(' · '));
- add(box,'h2','Ordem de serviço · '+id);add(box,'p','Realização: '+o.data.split('-').reverse().join('/')+' · '+o.status);
- const c=add(box,'div',undefined,'cliente');add(c,'strong','Cliente: '+o.cliente.nome);if(o.cliente.telefone)add(c,'div','Contato: '+o.cliente.telefone);
- const v=o.veiculo;add(box,'p',[v.tipo,v.marca,v.modelo,v.ano,'Placa '+v.placa,o.km===''?'':'KM '+o.km].filter(Boolean).join(' · '));
- if(o.queixa)add(box,'p','Queixa: '+o.queixa);if(o.diagnostico)add(box,'p','Diagnóstico: '+o.diagnostico);
- for(const [tipo,label] of [['P','Peças'],['S','Serviços']]){
+ const head=add(box,'header',undefined,'print-head');
+ const oficina=o.oficina??{};
+ const nome=oficina.nome||'Auto Elétrico e Mecânica Valêncio';
+ if(nome==='Auto Elétrico e Mecânica Valêncio'){add(head,'small','AUTO ELÉTRICO E MECÂNICA','print-brand');add(head,'h1','VALÊNCIO');}
+ else add(head,'h1',nome);
+ add(head,'strong','ORDEM DE SERVIÇO','print-doc');
+ if(oficina.telefone)add(head,'p',oficina.telefone);
+ const c=add(box,'div',undefined,'cliente');add(c,'small','CLIENTE','print-caption');add(c,'strong',o.cliente.nome);if(o.cliente.telefone)add(c,'div',o.cliente.telefone);
+ const vg=add(box,'div',undefined,'print-vehicle'),v=o.veiculo;
+ for(const [key,value] of [['TIPO',v.tipo],['MARCA',v.marca],['MODELO',[v.modelo,v.ano].filter(Boolean).join(' ')],['PLACA',v.placa],['KM',o.km?Number(o.km).toLocaleString('pt-BR'):'—']]){
+  const dt=add(vg,'div');add(dt,'small',key,'print-caption');add(dt,'strong',value||'—');
+ }
+ add(box,'p','Realização: '+o.data.split('-').reverse().join('/')+(o.status?' · '+o.status:''),'print-data');
+ if(o.queixa)add(box,'p','Queixa: '+o.queixa,'print-note');if(o.diagnostico)add(box,'p','Diagnóstico: '+o.diagnostico,'print-note');
+ for(const [tipo,label] of [['P','Peças e materiais'],['S','Serviços e mão de obra']]){
   const items=Object.values(o.itens??{}).filter(i=>i.tipo===tipo);if(!items.length)continue;
   add(box,'h3',label);const t=add(box,'table'), th=add(add(t,'thead'),'tr');
-  for(const h of ['Descrição','Qtd.','Unitário','Subtotal'])add(th,'th',h);
+  for(const h of ['DESCRIÇÃO','QTD.','UNITÁRIO','SUBTOTAL'])add(th,'th',h);
   const body=add(t,'tbody');for(const i of items){const tr=add(body,'tr');for(const value of [i.desc,i.qtd,money(i.centavos),money(i.centavos*i.qtd)])add(tr,'td',value);}
  }
- const p=add(box,'div',undefined,'pix');add(p,'strong','Total: '+money(total(o.itens)));if(o.oficina?.pix)add(p,'div','Pix: '+o.oficina.pix);
- add(box,'p','Assinatura: __________________________________');
- add(box,'small','by thIAguinho Soluções');window.print();box.hidden=true;box.replaceChildren();
+ const p=add(box,'div',undefined,'pix');const totalRow=add(p,'div',undefined,'print-total');
+ add(totalRow,'strong',oficina.pix?'PAGAMENTO VIA PIX':'VALOR TOTAL');add(totalRow,'b',money(total(o.itens)));
+ if(oficina.pix){
+  const key=add(p,'div',undefined,'print-pix');add(key,'small',oficina.pix.includes('@')?'CHAVE PIX | E-MAIL':'CHAVE PIX','print-caption');add(key,'strong',oficina.pix);
+ }
+ const ass=add(box,'div',undefined,'print-sign');add(ass,'span','Assinatura: _________________________________');
+ const rodape=add(box,'div',undefined,'print-foot');add(rodape,'span',oficina.endereco||'OS '+id.slice(-8).toUpperCase());add(rodape,'strong','by thIAguinho Soluções');
+ const anterior=document.title;document.title='OS-'+v.placa+'-'+o.data;
+ try{window.print();}finally{box.hidden=true;box.replaceChildren();document.title=anterior;}
 }
 function renderList(){
+ if(centrais.has(active)){painelAtualiza?.();return;}
  if(active==='equipe'){renderEquipeList();return;}
  const list=$('lista');list.replaceChildren();
  const filter=$('busca').value.trim().toLowerCase();$('lista-titulo').textContent=active==='perfil'?'Acesso e dados da oficina':'Até 100 registros recentes';
  if(active==='perfil'){add(list,'p','Perfil ativo: '+(demo?'demonstração':role));add(list,'p','O primeiro Super Admin é criado pelo responsável no Firebase. Não existe senha padrão.');return;}
- const found=records(active).filter(([,r])=>!filter||JSON.stringify(r).toLowerCase().includes(filter));
+ const linhas=records(active).filter(([,r])=>active!=='cotacoes'||!cotacaoDaOS||r.ordemId===cotacaoDaOS);
+ const found=linhas.filter(([,r])=>!filter||JSON.stringify(r).toLowerCase().includes(filter));
  if(!found.length){add(list,'p','Nenhum registro encontrado.');return;}
  const rows=active==='cotacoes'?comparar(found.map(([id,r])=>({...r,id}))).flatMap(g=>g.rows.map(r=>[r.id,r])):found;
  for(const [id,r] of rows){
@@ -85,7 +141,8 @@ function renderList(){
   add(row,'p',active==='clientes'?(r.telefone||'Sem telefone'):active==='veiculos'?(cliente(r.clienteId)?.nome??'Cliente fora da lista recente'):active==='ordens'?r.data.split('-').reverse().join('/')+' · '+r.status+' · '+money(total(r.itens)):r.fornecedor+' · '+(r.centavos<0?'Preço pendente':money(r.centavos)));
   const a=add(row,'div',undefined,'actions');
   if(canEdit())actions(a,'Editar',()=>edit(id,r));
-  if(active==='ordens')actions(a,'Imprimir / PDF',()=>printOrder(r,id));
+  if(active==='ordens'){actions(a,'Imprimir / PDF',()=>printOrder(r,id));actions(a,'Cotar peças',()=>{cotacaoDaOS=id;loadEditor('cotacoes');});}
+  if(active==='cotacoes'&&canEdit()&&!demo)actions(a,'Registrar compra',()=>{estoquePref={...r,cotacaoId:id};loadEditor('estoque');});
  }
 }
 function podeGerirEquipe(){return !demo&&role==='superadmin'&&user&&auth?.currentUser?.uid===user.uid;}
@@ -166,10 +223,12 @@ function showDesk(){
  $('sessao').textContent=demo?'DEMONSTRAÇÃO · apenas dados fictícios; nada é enviado ou salvo.':'Banco da oficina · '+role;
  $('secoes').replaceChildren();
  for(const [k,n] of Object.entries(title)){
+  if(k==='caixa'&&role!=='superadmin')continue;
+  if(k==='estoque'&&demo)continue;
   if((k==='perfil'&&!demo&&role!=='superadmin')||(k==='equipe'&&(demo||role!=='superadmin')))continue;
-  actions($('secoes'),n,(ev)=>{for(const b of $('secoes').children)b.removeAttribute('aria-current');ev.currentTarget.setAttribute('aria-current','true');loadEditor(k);if(k==='perfil')renderEditor(ds.perfil??{});});
+  const btn=actions($('secoes'),n,()=>loadEditor(k));btn.dataset.modulo=k;
  }
- $('secoes').children[2].setAttribute('aria-current','true');loadEditor('ordens');notice('');
+ loadEditor('patio');notice('');
 }
 async function write(key,id,record){
  if(demo){if(key==='perfil')memory.perfil=record;else (memory[key]??={})[id||crypto.randomUUID()]=record;ds=memory;return;}
@@ -182,7 +241,7 @@ $('editor').addEventListener('submit',async e=>{
  const f=e.currentTarget;const record=Object.fromEntries([...new FormData(f)].map(([k,v])=>[k,v.trim()]));
  const key=active,id=editing, gen=generation;
  try{
-  for(const [name,label,,required=true] of fields[key])if(required&&!record[name])throw Error('Preencha: '+label+'.');
+  for(const [name,label,,required=true] of fields[key])if(name!=='linhas'&&required&&!record[name])throw Error('Preencha: '+label+'.');
   if(key==='veiculos'){
    if(!cliente(record.clienteId))throw Error('Cadastre e selecione um cliente.');
    record.placa=record.placa.toUpperCase().replace(/[\s-]/g,'');
@@ -196,16 +255,16 @@ $('editor').addEventListener('submit',async e=>{
    record.cliente=preserva?old.cliente:{nome:c.nome,telefone:c.telefone||''};
    record.veiculo=preserva?old.veiculo:{tipo:v.tipo,marca:v.marca,modelo:v.modelo,ano:v.ano||'',placa:v.placa};
    record.oficina=preserva?old.oficina:(ds.perfil??{nome:'Auto Elétrico e Mecânica Valêncio'});
-   record.itens=lerItens(record.linhas);delete record.linhas;
+   record.itens=lerGrade();
   }
   if(key==='cotacoes'){record.referencia=record.referencia.toUpperCase();record.centavos=record.preco===''?-1:cents(record.preco);delete record.preco;}
   if(key!=='perfil'){record.updatedAt=demo?Date.now():sdk.serverTimestamp();record.updatedBy=demo?'demo':user.uid;}
  }catch(err){notice(err.message,true);return;}
  busy=true;
- const save=f.querySelector('button');if(save)save.disabled=true;
- try{await write(key,id,record);if(gen===generation){notice(demo?'Salvo só nesta demonstração.':'Salvo no Realtime Database.');if(active===key){editing='';renderEditor(key==='perfil'?record:{});renderList();}}}
+ const save=f.querySelector('button:not([type=button])');if(save)save.disabled=true;
+ try{await write(key,id,record);if(gen===generation){notice(demo?'Salvo só nesta demonstração.':'Salvo no Realtime Database.');if(active===key){editing='';renderEditor(key==='perfil'?record:key==='cotacoes'&&cotacaoDaOS?{ordemId:cotacaoDaOS}:{});renderList();}}}
  catch(err){if(gen===generation)notice(safeError(err),true);}
- finally{busy=false;if(save)save.disabled=false;const current=$('editor').querySelector('button');if(current)current.disabled=false;}
+ finally{busy=false;if(save)save.disabled=false;const current=$('editor').querySelector('button[type=submit]')??$('editor').querySelector('button:not([type=button])');if(current)current.disabled=false;}
 });
 $('busca').addEventListener('input',renderList);
 $('demo').addEventListener('click',()=>{demo=true;ds=memory;showDesk();});
@@ -237,12 +296,12 @@ async function start(){
      if(gen!==generation||role!=='superadmin')return;
      ds.equipe=s.val()??{};if(active==='equipe')renderEquipeList();
     },e=>{if(gen===generation&&active==='equipe')notice(safeError(e),true);}));
-    for(const k of ['clientes','veiculos','ordens','cotacoes','perfil']){
+    for(const k of ['clientes','veiculos','ordens','cotacoes','perfil','estoque',...(r==='superadmin'?['caixa']:[])]){
      const base=sdk.ref(db,'oficina/'+k);
-     const ref=k==='perfil'?base:sdk.query(base,sdk.limitToLast(100));
+     const ref=['perfil','caixa','estoque'].includes(k)?base:sdk.query(base,sdk.limitToLast(100));
      stops.push(sdk.onValue(ref,snapshot=>{
       if(gen!==generation)return;ds[k]=snapshot.val()??{};
-      if(active!=='equipe')for(const el of $('editor').querySelectorAll('select'))fillSelect(el,el.name,el.value);
+      if(active!=='equipe'&&!centrais.has(active))for(const el of $('editor').querySelectorAll('select'))fillSelect(el,el.name,el.value);
       if(k==='perfil'&&active==='perfil'&&!$('editor').contains(document.activeElement))renderEditor(ds.perfil);
       renderList();
      },e=>{delete ds[k];renderList();notice(safeError(e),true);}));

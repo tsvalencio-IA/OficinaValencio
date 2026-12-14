@@ -100,7 +100,7 @@
             ".validate": "newData.isString() && newData.val().matches(/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/)"
           },
           "status": {
-            ".validate": "newData.val() === 'Aberta' || newData.val() === 'Em execução' || newData.val() === 'Aguardando peças' || newData.val() === 'Concluída' || newData.val() === 'Entregue'"
+            ".validate": "newData.val() === 'Aberta' || newData.val() === 'Em execução' || newData.val() === 'Aguardando peças' || newData.val() === 'Concluída' || newData.val() === 'Entregue' || newData.val() === 'Triagem' || newData.val() === 'Orçamento' || newData.val() === 'Orç. enviado' || newData.val() === 'Aprovado' || newData.val() === 'Em serviço' || newData.val() === 'Pronto / Caixa'"
           },
           "km": {
             ".validate": "newData.isString() && newData.val().length <= 7"
@@ -218,6 +218,97 @@
           },
           "updatedAt": {
             ".validate": "newData.isNumber() && newData.val() === now"
+          },
+          "$outro": {
+            ".validate": "false"
+          }
+        }
+      },
+      "caixa": {
+        ".read": "auth != null && (root.child('acessos').child(auth.uid).val() === 'superadmin')",
+        "$id": {
+          ".write": "auth != null && (root.child('acessos').child(auth.uid).val() === 'superadmin') && !data.exists() && newData.exists()",
+          ".validate": "newData.hasChildren(['tipo','data','centavos','forma','descricao','updatedAt','updatedBy'])",
+          "tipo": {
+            ".validate": "newData.val() === 'recebimento' || newData.val() === 'despesa'"
+          },
+          "data": {
+            ".validate": "newData.isString() && newData.val().matches(/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/)"
+          },
+          "centavos": {
+            ".validate": "newData.isNumber() && newData.val() >= 1 && newData.val() <= 999999999 && newData.val() % 1 === 0"
+          },
+          "forma": {
+            ".validate": "newData.val() === 'Pix' || newData.val() === 'Dinheiro' || newData.val() === 'Cartão' || newData.val() === 'Transferência' || newData.val() === 'Outro'"
+          },
+          "descricao": {
+            ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 120"
+          },
+          "ordemId": {
+            ".validate": "newData.isString() && root.child('oficina/ordens').child(newData.val()).exists()"
+          },
+          "updatedAt": {
+            ".validate": "newData.val() === now"
+          },
+          "updatedBy": {
+            ".validate": "newData.val() === auth.uid"
+          },
+          "$outro": {
+            ".validate": "false"
+          }
+        }
+      },
+      "estoque": {
+        ".read": "auth != null && (root.child('acessos').child(auth.uid).val() === 'superadmin' || root.child('acessos').child(auth.uid).val() === 'gestor' || root.child('acessos').child(auth.uid).val() === 'leitura')",
+        "$id": {
+          ".write": "auth != null && (root.child('acessos').child(auth.uid).val() === 'superadmin' || root.child('acessos').child(auth.uid).val() === 'gestor') && newData.exists()",
+          ".validate": "$id.matches(/^[0-9a-f]{64}$/) && newData.hasChildren(['referencia','descricao','saldo','movimentos'])",
+          "referencia": {
+            ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 100 && (!data.exists() || data.val() === newData.val())"
+          },
+          "descricao": {
+            ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 120"
+          },
+          "saldo": {
+            ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 9999999 && newData.val() % 1 === 0"
+          },
+          "movimentos": {
+            "$mov": {
+              ".validate": "newData.hasChildren(['tipo','quantidade','data','autor','gravadoEm']) && ((newData.child('tipo').val() === 'compra' && newData.hasChildren(['fornecedor','centavos']) && !newData.hasChild('veiculoId') && !newData.hasChild('placa')) || (newData.child('tipo').val() === 'aplicacao' && newData.hasChildren(['veiculoId','placa']) && !newData.hasChild('fornecedor') && !newData.hasChild('centavos') && !newData.hasChild('cotacaoId')))",
+              "tipo": {
+                ".validate": "newData.val() === 'compra' || newData.val() === 'aplicacao'"
+              },
+              "quantidade": {
+                ".validate": "newData.isNumber() && newData.val() >= 1 && newData.val() <= 9999 && newData.val() % 1 === 0"
+              },
+              "data": {
+                ".validate": "newData.isString() && newData.val().matches(/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/)"
+              },
+              "autor": {
+                ".validate": "newData.isString() && ((!data.exists() && newData.val() === auth.uid) || (data.exists() && newData.val() === data.val()))"
+              },
+              "gravadoEm": {
+                ".validate": "(!data.exists() && newData.val() === now) || (data.exists() && newData.val() === data.val())"
+              },
+              "fornecedor": {
+                ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 120"
+              },
+              "centavos": {
+                ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 999999999 && newData.val() % 1 === 0"
+              },
+              "veiculoId": {
+                ".validate": "newData.isString() && root.child('oficina/veiculos').child(newData.val()).exists()"
+              },
+              "placa": {
+                ".validate": "newData.isString() && (data.val() === newData.val() || root.child('oficina/veiculos').child(newData.parent().child('veiculoId').val()).child('placa').val() === newData.val())"
+              },
+              "cotacaoId": {
+                ".validate": "newData.isString() && root.child('oficina/cotacoes').child(newData.val()).exists()"
+              },
+              "$outro": {
+                ".validate": "false"
+              }
+            }
           },
           "$outro": {
             ".validate": "false"
