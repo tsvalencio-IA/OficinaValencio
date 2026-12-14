@@ -69,3 +69,37 @@ main:has(#gestor:not([hidden])){max-width:100rem}
 .os-nfe-linha input[type=checkbox]{width:auto;display:inline-block;margin-left:.55rem}
 .xml-origem{font-size:.73rem;display:block;color:#285849;overflow-wrap:anywhere}
 @media(max-width:720px){.desk-clientes,.os-nfe-linha{grid-template-columns:1fr}.os-nfe-linha{gap:.2rem}}
+
+/* A tela pequena usa o mesmo app, com seleção de módulo e quadro vertical. */
+#menu-mobile{display:none}
+.gate form{display:grid;gap:.45rem}
+.gate form button{align-self:start}
+.gate input,.gate button{min-height:44px}
+.top>div,.gate,main,.desk-stage,.os-nfe-linha>*{min-width:0}
+input,select,textarea{min-width:0;max-width:100%}
+#centro,#workspace{overflow-wrap:anywhere}
+@media (min-width:1250px){.desk-board{grid-template-columns:repeat(7,minmax(0,1fr))}.desk-board:has(.desk-stage:only-child){grid-template-columns:minmax(12rem,23rem)}}
+@media (min-width:791px) and (max-width:1249px){.desk-board{grid-template-columns:repeat(3,minmax(0,1fr));overflow:visible}.desk-board:has(.desk-stage:only-child){grid-template-columns:minmax(0,1fr)}}
+@media (max-width:790px){
+ .top{padding:.75rem max(.8rem,env(safe-area-inset-right)) .75rem max(.8rem,env(safe-area-inset-left))}
+ .top small{font-size:.67rem}.top strong{font-size:1.05rem;line-height:1.2}
+ main{margin:.65rem auto;padding:0 max(.7rem,env(safe-area-inset-right)) 0 max(.7rem,env(safe-area-inset-left))}
+ .gate{margin:1.2rem auto;padding:1.1rem;width:100%;max-width:32rem}
+ .gate h1,.desk-head h1{font-size:clamp(1.35rem,5.8vw,1.8rem)}
+ .gate form button,.desk-head .primary{width:100%}
+ input,textarea,select,button{font-size:16px}
+ button,select{min-height:44px}
+ #gestor[data-menu-mobile=ready] #secoes{display:none}
+ #gestor[data-menu-mobile=ready] #menu-mobile{display:block;margin:.55rem 0 .8rem}
+ #menu-mobile select{background:#12372c;border-color:#12372c;color:white}
+ .desk-central,.card{padding:.95rem}
+ .desk-central .desk-head{align-items:stretch}
+ .desk-stats{grid-template-columns:repeat(2,minmax(0,1fr));gap:.45rem}
+ .desk-stat{padding:.52rem}.desk-stat strong{font-size:1.06rem}
+ .desk-board,.desk-board:has(.desk-stage:only-child){grid-template-columns:minmax(0,1fr);overflow:visible}
+ .desk-stage{min-height:0}.desk-stage h2{margin-bottom:.35rem}
+ .desk-order button{font-size:.9rem}
+ .desk-filtros{grid-template-columns:minmax(0,1fr);gap:.35rem}
+ .grade-os tr{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .os-nfe-linha input[type=checkbox]{width:1.3rem;height:1.3rem;vertical-align:middle}
+}

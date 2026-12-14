@@ -40,6 +40,7 @@ function fillSelect(el,name,val){el.replaceChildren();add(el,'option','Selecione
 function loadEditor(key){
  if(key!=='cotacoes')cotacaoDaOS=null;
  active=key;editing='';$('busca').value='';painelAtualiza=null;
+ const seletorMobile=$('secoes-mobile');if(seletorMobile&&[...seletorMobile.options].some(o=>o.value===key))seletorMobile.value=key;else if(seletorMobile&&key==='clientes')seletorMobile.value='cadastro';
  $('centro').replaceChildren();$('centro').hidden=!centrais.has(key);$('workspace').hidden=centrais.has(key);
  for(const [k,b] of [...$('secoes').querySelectorAll('button')].map(b=>[b.dataset.modulo,b])){
   if(k===key)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');
@@ -255,13 +256,15 @@ function showDesk(){
  $('entrada').hidden=true;$('gestor').hidden=false;$('sair').hidden=false;
  $('sessao').textContent=demo?'DEMONSTRAÇÃO · apenas dados fictícios; nada é enviado ou salvo.':'Banco da oficina · '+role;
  $('secoes').replaceChildren();
+ const seletorMobile=$('secoes-mobile');seletorMobile?.replaceChildren();
  for(const [k,n] of Object.entries(title)){
   if(k==='clientes')continue;
   if(['caixa','recebiveis'].includes(k)&&role!=='superadmin')continue;
   if(k==='estoque'&&demo)continue;
   if((k==='perfil'&&!demo&&role!=='superadmin')||(k==='equipe'&&(demo||role!=='superadmin')))continue;
-  const btn=actions($('secoes'),n,()=>loadEditor(k));btn.dataset.modulo=k;
+  const btn=actions($('secoes'),n,()=>loadEditor(k));btn.dataset.modulo=k;if(seletorMobile)add(seletorMobile,'option',n).value=k;
  }
+ if(seletorMobile?.options.length)$('gestor').dataset.menuMobile='ready';
  loadEditor('patio');notice('');
 }
 async function write(key,id,record){
@@ -301,6 +304,7 @@ $('editor').addEventListener('submit',async e=>{
  catch(err){if(gen===generation)notice(safeError(err),true);}
  finally{busy=false;if(save)save.disabled=false;const current=$('editor').querySelector('button[type=submit]')??$('editor').querySelector('button:not([type=button])');if(current)current.disabled=false;}
 });
+$('secoes-mobile')?.addEventListener('change',e=>{if([...$('secoes').children].some(b=>b.dataset.modulo===e.target.value))loadEditor(e.target.value);});
 $('busca').addEventListener('input',renderList);
 $('demo').addEventListener('click',()=>{demo=true;ds=memory;showDesk();});
 $('sair').addEventListener('click',async()=>{
