@@ -33,6 +33,10 @@ function safeError(e){const c=String(e?.code??'');return c.includes('permission'
 const records=(key)=>Object.entries(ds[key]??{}).reverse();
 const cliente=id=>ds.clientes?.[id];
 const veiculo=id=>ds.veiculos?.[id];
+function placaAtualOS(o){
+ const cadastrado=o?.veiculoId?veiculo(o.veiculoId):null;
+ return (o?.clienteId&&cadastrado?.clienteId===o.clienteId&&cadastrado.placa?.trim())||o?.veiculo?.placa||'';
+}
 function actions(root,name,fn){const b=add(root,'button',name,'alt');b.type='button';b.addEventListener('click',fn);return b;}
 function options(name){
  if(name==='clienteId')return records('clientes').map(([id,r])=>[id,r.nome]);
@@ -95,12 +99,12 @@ function renderDashboard(root){
   const termos=q.split(/\s+/).filter(Boolean);
   lista.replaceChildren();
   const recentes=records('ordens').filter(([,o])=>{
-   const texto=normaliza([o.veiculo?.placa,o.cliente?.nome,o.queixa,...Object.values(o.itens??{}).map(i=>i.desc)].join(' '));
+   const texto=normaliza([placaAtualOS(o),o.veiculo?.placa,o.cliente?.nome,o.queixa,...Object.values(o.itens??{}).map(i=>i.desc)].join(' '));
    return termos.every(t=>texto.includes(t)||texto.replace(/-/g,'').includes(t.replace(/-/g,'')));
   }).slice(0,8);
   if(!recentes.length)add(lista,'p',ds.ordens===undefined&&!demo?'Carregando as OS autorizadas…':'Nenhuma OS encontrada.');
   for(const [id,o] of recentes){
-   const linha=add(lista,'div',undefined,'row');add(linha,'span',[(o.veiculo?.placa??''),(o.cliente?.nome??''),o.status].filter(Boolean).join(' · '));
+   const linha=add(lista,'div',undefined,'row');add(linha,'span',[placaAtualOS(o),(o.cliente?.nome??''),o.status].filter(Boolean).join(' · '));
    actions(linha,'Abrir OS',()=>loadEditor('ordens',{id,registro:o}));
   }
  };
@@ -210,7 +214,7 @@ function renderDocumentoOS(box,o,id){
  if(oficina.telefone)add(head,'p',oficina.telefone);
  const c=add(box,'div',undefined,'cliente');add(c,'small','CLIENTE','print-caption');add(c,'strong',o.cliente.nome);if(o.cliente.telefone)add(c,'div',o.cliente.telefone);
  const vg=add(box,'div',undefined,'print-vehicle'),v=o.veiculo;
- for(const [key,value] of [['TIPO',v.tipo],['MARCA',v.marca],['MODELO',[v.modelo,v.ano].filter(Boolean).join(' ')],['PLACA',v.placa],['KM',o.km?Number(o.km).toLocaleString('pt-BR'):'—']]){
+ for(const [key,value] of [['TIPO',v.tipo],['MARCA',v.marca],['MODELO',[v.modelo,v.ano].filter(Boolean).join(' ')],['PLACA',placaAtualOS(o)],['KM',o.km?Number(o.km).toLocaleString('pt-BR'):'—']]){
   const dt=add(vg,'div');add(dt,'small',key,'print-caption');add(dt,'strong',value||'—');
  }
  add(box,'p','Realização: '+o.data.split('-').reverse().join('/')+(o.status?' · '+o.status:''),'print-data');
@@ -232,7 +236,7 @@ function renderDocumentoOS(box,o,id){
 function printOrder(o,id){
  const box=$('imprimir');
  renderDocumentoOS(box,o,id);box.hidden=false;
- const anterior=document.title;document.title='OS-'+o.veiculo.placa+'-'+o.data;
+ const anterior=document.title;document.title='OS-'+(placaAtualOS(o)||'SEM-PLACA')+'-'+o.data;
  try{window.print();}finally{box.hidden=true;box.replaceChildren();document.title=anterior;}
 }
 function visualizarOS(o,id){
@@ -292,7 +296,7 @@ function renderList(){
  if(!found.length){add(list,'p','Nenhum registro encontrado.');return;}
  const rows=active==='cotacoes'?comparar(found.map(([id,r])=>({...r,id}))).flatMap(g=>g.rows.map(r=>[r.id,r])):found;
  for(const [id,r] of rows){
-  const row=add(list,'div',undefined,'row');const name=active==='clientes'?r.nome:active==='veiculos'?r.placa+' · '+r.modelo:active==='ordens'?r.veiculo.placa+' · '+r.cliente.nome:r.referencia+' · '+r.descricao;
+  const row=add(list,'div',undefined,'row');const name=active==='clientes'?r.nome:active==='veiculos'?r.placa+' · '+r.modelo:active==='ordens'?placaAtualOS(r)+' · '+r.cliente.nome:r.referencia+' · '+r.descricao;
   add(row,'strong',name);
   add(row,'p',active==='clientes'?(r.telefone||'Sem telefone'):active==='veiculos'?(cliente(r.clienteId)?.nome??'Cliente fora da lista recente'):active==='ordens'?r.data.split('-').reverse().join('/')+' · '+r.status+' · '+money(total(r.itens)):r.fornecedor+' · '+(r.centavos<0?'Preço pendente':money(r.centavos)));
   const a=add(row,'div',undefined,'actions');
