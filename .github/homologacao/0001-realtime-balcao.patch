@@ -1,0 +1,292 @@
+diff --git a/app.mjs b/app.mjs
+index d587932..cb04cfe 100644
+--- a/app.mjs
++++ b/app.mjs
+@@ -1,7 +1,7 @@
+-import {etapas,cents,money,lerItens,total,comparar,confereFirebase} from './core.mjs';
++import {etapas,cents,money,lerItens,total,comparar,confereFirebaseOficina} from './core.mjs';
+ import {funcoesEquipe,validaFuncionario,alteracaoEquipe,cadastrarEquipe} from './staff.mjs';
+ import {firebaseConfig} from './config.mjs';
+-import {statusOS,dataLocal,alterarStatusPatio} from './desk-core.mjs';
++import {statusOS,dataLocal,alterarStatusPatio,deveBloquearEnterOS,resumirPainelOficina} from './desk-core.mjs';
+ import {montarPainel,montarItens,montarCaixa,montarAssistente} from './desk.mjs';
+ import {montarEstoque,chavePeca,movimenta} from './inventory.mjs';
+ import {montarClientes,montarNFe,normaliza} from './cadastro-nfe.mjs';
+@@ -10,10 +10,11 @@ import {montarRecebiveis} from './recebiveis.mjs';
+ import {montarImportacaoPDF} from './importar-pdf.mjs';
+ import {historicoLocal,pesquisaGeral} from './nav-core.mjs';
+ const navegacao=historicoLocal();
++const modoOficina=document.documentElement.dataset.ambienteOficina??'producao';
+ let editorAlterado=false;
+ const $=id=>document.getElementById(id);
+ function add(root,tag,value,cls){const el=document.createElement(tag);if(value!==undefined)el.textContent=value;if(cls)el.className=cls;root.append(el);return el;}
+-const title={clientes:'Ficha do cliente',patio:'Pátio / OS',cadastro:'Clientes',veiculos:'Veículos',ordens:'Ordens de serviço',importarPDF:'Importar PDF de OS',cotacoes:'Cotação de peças',estoque:'Estoque',caixa:'Caixa',recebiveis:'Financeiro / Boletos',assistente:'IA interna',perfil:'Configurações',equipe:'Equipe'};
++const title={dashboard:'Dashboard',clientes:'Ficha do cliente',patio:'Pátio / OS',cadastro:'Clientes',veiculos:'Veículos',ordens:'Ordens de serviço',importarPDF:'Importar PDF de OS',cotacoes:'Cotação de peças',estoque:'Estoque',caixa:'Caixa',recebiveis:'Financeiro / Boletos',assistente:'IA interna',perfil:'Configurações',equipe:'Equipe'};
+ const fields={
+  clientes:[['nome','Nome'],['telefone','Telefone / WhatsApp','tel',false],['documento','CPF/CNPJ','text',false],['email','E-mail','email',false],['endereco','Endereço','text',false]],
+  veiculos:[['clienteId','Cliente','select'],['tipo','Tipo de veículo'],['marca','Marca'],['modelo','Modelo'],['placa','Placa'],['ano','Ano','text',false],['km','Quilometragem','number',false]],
+@@ -22,7 +23,7 @@ const fields={
+  perfil:[['nome','Nome no cabeçalho'],['telefone','Telefone','tel',false],['endereco','Endereço','text',false],['pix','Chave Pix','text',false]]
+ };
+ let painelAtualiza=null,lerGrade=null,estoquePref=null,cotacaoDaOS=null;
+-const centrais=new Set(['patio','caixa','assistente','estoque','cadastro','recebiveis','importarPDF']);
++const centrais=new Set(['dashboard','patio','caixa','assistente','estoque','cadastro','recebiveis','importarPDF']);
+ let active='patio', editing='', demo=false, ds={}, db, sdk, auth, user, role, stops=[], roleStop, busy=false, equipeBusy=false, generation=0;
+ const memory={};
+ const canEdit=()=>demo||['gestor','superadmin'].includes(role);
+@@ -56,6 +57,10 @@ function loadEditor(key,{id='',registro,os='',voltando=false}={}){
+  if(!centrais.has(key)){renderEditor(registro??(id?ds[key]?.[id]:null)??(key==='perfil'?(ds.perfil??{}):key==='cotacoes'&&cotacaoDaOS?{ordemId:cotacaoDaOS}:{}));renderList();return;}
+  const root=$('centro');
+  const base={getOrdens:()=>records('ordens'),getCaixa:caixaComCreditos,getEstoque:()=>records('estoque'),edita:canEdit(),erro:e=>e?.code?safeError(e):e?.message||'Não foi possível confirmar a gravação.'};
++ if(key==='dashboard'){
++  $('centro').setAttribute('aria-label','Resumo da oficina');
++  painelAtualiza=()=>renderDashboard(root);painelAtualiza();
++ }
+  if(key==='cadastro')painelAtualiza=montarClientes(root,{...base,clienteInicial:id,pronto:()=>ds.clientes!==undefined&&ds.veiculos!==undefined,clientes:()=>records('clientes'),veiculos:()=>records('veiculos'),ordens:()=>records('ordens'),novo:()=>loadEditor('clientes'),editar:(id,c)=>loadEditor('clientes',{id,registro:c}),cadastrarVeiculo:id=>{loadEditor('veiculos');renderEditor({clienteId:id});},novaOs:id=>{loadEditor('ordens');renderEditor({veiculoId:id});},abrir:(id,o)=>loadEditor('ordens',{id,registro:o})});
+  if(key==='importarPDF'&&canEdit()&&!demo)montarImportacaoPDF(root,{pronto:()=>ds.clientes!==undefined&&ds.veiculos!==undefined&&ds.ordens!==undefined,clientes:()=>records('clientes'),veiculos:()=>records('veiculos'),ordens:()=>records('ordens'),abrir:(id,o)=>loadEditor('ordens',{id,registro:o}),cadastro:()=>loadEditor('cadastro'),cadastrarVeiculo:salvarVeiculoImportado,prepararOS:(id,pdf)=>{loadEditor('ordens');renderEditor({veiculoId:id,data:pdf.data,km:pdf.km,queixa:pdf.queixa,diagnostico:pdf.diagnostico,itens:pdf.itens});editorAlterado=true;notice('Confira a nova ordem e clique em Salvar. O PDF não registrou pagamento.');}});
+  if(key==='patio')painelAtualiza=montarPainel(root,{...base,mover:!demo&&canEdit()?moverNoPatio:null,temFinanceiro:role==='superadmin',financeiroPronto:()=>ds.recebiveis!==undefined,planos:()=>ds.recebiveis??{},ready:()=>demo||ds.ordens!==undefined,nova:()=>{loadEditor('ordens');},abrir:(id,o)=>loadEditor('ordens',{id,registro:o})});
+@@ -64,6 +69,42 @@ function loadEditor(key,{id='',registro,os='',voltando=false}={}){
+  if(key==='assistente')montarAssistente(root,{...base,isAdmin:role==='superadmin',osProntas:()=>ds.ordens!==undefined,caixaPronto:()=>ds.caixa!==undefined&&ds.recebiveis!==undefined,estoquePronto:()=>ds.estoque!==undefined});
+  if(key==='estoque'){painelAtualiza=montarEstoque(root,{...base,pronto:()=>ds.estoque!==undefined,pecas:()=>records('estoque'),veiculos:()=>records('veiculos'),gravar:gravarEstoque},estoquePref??{});estoquePref=null;}
+ }
++function renderDashboard(root){
++ root.replaceChildren();
++ add(root,'small','OPERAÇÃO DA OFICINA','desk-kicker');add(root,'h1','Dashboard');
++ const org=add(root,'section',undefined,'desk-stats');
++ const card=(titulo,valor,sub)=>{const bol=add(org,'article',undefined,'desk-panel card');add(bol,'small',titulo);add(bol,'strong',valor);add(bol,'p',sub);};
++ const gestor=role==='superadmin'&&!demo;
++ const r=resumirPainelOficina({ordens:records('ordens'),estoque:ds.estoque===undefined?null:records('estoque'),recebiveis:!gestor||ds.recebiveis===undefined?null:records('recebiveis'),hoje:dataLocal()});
++ card('No pátio agora',ds.ordens===undefined&&!demo?'—':String(r.emPatio),'OS recentes ainda não entregues');
++ if(!demo)card('Estoque crítico',r.criticas===null?'—':String(r.criticas),'Peças abaixo do mínimo cadastrado');
++ if(gestor){
++  card('Faturamento em OS',ds.ordens===undefined?'—':money(r.faturamento),'OS prontas ou entregues neste mês, não é saldo de caixa');
++  card('Títulos vencidos',r.vencidas===null?'—':String(r.vencidas),'Parcelas vencidas com saldo');
++ }
++ const nav=add(root,'div',undefined,'actions');
++ actions(nav,'Abrir Pátio',()=>loadEditor('patio'));
++ if(!demo)actions(nav,'Estoque de peças',()=>loadEditor('estoque'));
++ if(gestor){actions(nav,'Financeiro / Boletos',()=>loadEditor('recebiveis'));actions(nav,'Caixa',()=>loadEditor('caixa'));}
++ const area=add(root,'section');add(area,'h2','Histórico por placa, serviço ou peça');
++ const filtro=add(area,'input');filtro.type='search';filtro.placeholder='Placa, serviço ou peça';filtro.setAttribute('aria-label','Filtrar histórico de OS');
++ const lista=add(area,'div');
++ const desenhar=()=>{
++  const q=normaliza(filtro.value.trim());
++  const termos=q.split(/\s+/).filter(Boolean);
++  lista.replaceChildren();
++  const recentes=records('ordens').filter(([,o])=>{
++   const texto=normaliza([o.veiculo?.placa,o.cliente?.nome,o.queixa,...Object.values(o.itens??{}).map(i=>i.desc)].join(' '));
++   return termos.every(t=>texto.includes(t)||texto.replace(/-/g,'').includes(t.replace(/-/g,'')));
++  }).slice(0,8);
++  if(!recentes.length)add(lista,'p',ds.ordens===undefined&&!demo?'Carregando as OS autorizadas…':'Nenhuma OS encontrada.');
++  for(const [id,o] of recentes){
++   const linha=add(lista,'div',undefined,'row');add(linha,'span',[(o.veiculo?.placa??''),(o.cliente?.nome??''),o.status].filter(Boolean).join(' · '));
++   actions(linha,'Abrir OS',()=>loadEditor('ordens',{id,registro:o}));
++  }
++ };
++ filtro.addEventListener('input',desenhar);desenhar();
++}
+ async function moverNoPatio(id,antes,depois){
+  if(!user||!canEdit()||demo)throw Error('Seu acesso não permite movimentar a OS.');
+  const uid=user.uid,gen=generation;
+@@ -150,7 +191,7 @@ function renderEditor(existing={}){
+  }
+  if(active==='cotacoes')add(f,'p','O comparador agrupa apenas pela referência que você informou. Confira a equivalência antes de usar o menor preço.');
+  if(canEdit()&&(active!=='perfil'||demo||role==='superadmin')){
+-  const row=add(f,'div',undefined,'actions');const b=add(row,'button','Salvar');b.disabled=busy;
++  const row=add(f,'div',undefined,'actions');const b=add(row,'button',active==='ordens'?'Salvar OS':'Salvar');b.type='submit';b.disabled=busy;
+   if(editing)actions(row,'Cancelar edição',()=>loadEditor(active));
+  }
+ }
+@@ -258,7 +299,7 @@ async function submitEquipe(form){
+   const dados=Object.fromEntries(new FormData(form));
+   validaFuncionario(dados);
+   // Sessão independente, sem guardar a senha temporária nem trocar o usuário principal.
+-  const app=sdk.initializeApp(confereFirebase(firebaseConfig),'CadastroEquipe-'+crypto.randomUUID());
++  const app=sdk.initializeApp(confereFirebaseOficina(firebaseConfig,modoOficina),'CadastroEquipe-'+crypto.randomUUID());
+   const temp=sdk.initializeAuth(app,{persistence:sdk.inMemoryPersistence});
+   try{
+    const r=await cadastrarEquipe(dados,{
+@@ -282,7 +323,7 @@ async function reenviaFuncionario(email){
+ }
+ function showDesk(){
+  $('entrada').hidden=true;$('gestor').hidden=false;$('sair').hidden=false;
+- $('sessao').textContent=demo?'DEMONSTRAÇÃO · apenas dados fictícios; nada é enviado ou salvo.':'Banco da oficina · '+role;
++ $('sessao').textContent=demo?'DEMONSTRAÇÃO · apenas dados fictícios; nada é enviado ou salvo.':(modoOficina==='homologacao'?'HOMOLOGAÇÃO RTDB · dados fictícios · ':'Banco da oficina · ')+role;
+  $('secoes').replaceChildren();
+  const seletorMobile=$('secoes-mobile');seletorMobile?.replaceChildren();
+  for(const [k,n] of Object.entries(title)){
+@@ -293,7 +334,7 @@ function showDesk(){
+   const btn=actions($('secoes'),n,()=>{if(permiteSair())loadEditor(k);});btn.dataset.modulo=k;if(seletorMobile)add(seletorMobile,'option',n).value=k;
+  }
+  if(seletorMobile?.options.length)$('gestor').dataset.menuMobile='ready';
+- navegacao.limpar();loadEditor('patio');notice('');
++ navegacao.limpar();loadEditor('dashboard');notice('');
+ }
+ async function write(key,id,record){
+  if(demo){if(key==='perfil')memory.perfil=record;else (memory[key]??={})[id||crypto.randomUUID()]=record;ds=memory;return;}
+@@ -301,6 +342,9 @@ async function write(key,id,record){
+  const base=sdk.ref(db,'oficina/'+key);
+  await sdk.set(key==='perfil'?base:id?sdk.child(base,id):sdk.push(base),record);
+ }
++$('editor').addEventListener('keydown',e=>{
++ if(deveBloquearEnterOS(e,active))e.preventDefault();
++});
+ $('editor').addEventListener('submit',async e=>{
+  e.preventDefault();if(active==='equipe'){await submitEquipe(e.currentTarget);return;}if(busy||!canEdit())return;
+  const f=e.currentTarget;const record=Object.fromEntries([...new FormData(f)].map(([k,v])=>[k,v.trim()]));
+@@ -344,7 +388,7 @@ $('voltar-modulo')?.addEventListener('click',()=>{
+  if(!permiteSair())return;
+  const tela=navegacao.voltar();if(tela)loadEditor(tela.key,{id:tela.id,os:tela.os,voltando:true});
+ });
+-$('inicio-modulo')?.addEventListener('click',()=>{if(permiteSair())loadEditor('patio');});
++$('inicio-modulo')?.addEventListener('click',()=>{if(permiteSair())loadEditor('dashboard');});
+ $('expandir-modulo')?.addEventListener('click',()=>{
+  const b=$('expandir-modulo'),expandido=$('gestor').classList.toggle('maximizado');
+  b.setAttribute('aria-pressed',String(expandido));b.textContent=expandido?'Restaurar tamanho':'Maximizar';
+@@ -382,7 +426,7 @@ $('sair').addEventListener('click',async()=>{
+ async function start(){
+  if(!firebaseConfig){$('modo').textContent='O Firebase da oficina ainda não foi configurado. Use a demonstração sem dados reais.';$('demo').hidden=false;return;}
+  try{
+-  const cfg=confereFirebase(firebaseConfig);
++  const cfg=confereFirebaseOficina(firebaseConfig,modoOficina);
+   const dir='https://www.gstatic.com/firebasejs/12.17.0/';
+   const [a,b,c]=await Promise.all([import(dir+'firebase-app.js'),import(dir+'firebase-auth.js'),import(dir+'firebase-database.js')]);
+   sdk={...a,...b,...c};
+diff --git a/build.mjs b/build.mjs
+index cff77a1..de4f685 100644
+--- a/build.mjs
++++ b/build.mjs
+@@ -1,10 +1,11 @@
+ import {mkdir,writeFile,copyFile,readFile,cp} from 'node:fs/promises';
+-import {confereFirebase} from './core.mjs';
++import {confereFirebaseOficina} from './core.mjs';
++const modo=process.env.OFICINA_BUILD_MODE??'producao';
+ const entrada=process.env.FIREBASE_WEB_CONFIG;
+ if(!entrada)throw Error('Configure FIREBASE_WEB_CONFIG antes de publicar.');
+ let config;
+-try{config=confereFirebase(JSON.parse(entrada));}catch{throw Error('FIREBASE_WEB_CONFIG inválida ou Auth e RTDB de projetos diferentes.');}
+-if(config.projectId!=='valencionardim')throw Error('Este build só aceita o projeto dedicado da Oficina Valêncio.');
++try{config=confereFirebaseOficina(JSON.parse(entrada),modo);}catch{throw Error('FIREBASE_WEB_CONFIG inválida ou Auth e RTDB de projetos diferentes.');}
++
+ const campos=['apiKey','authDomain','databaseURL','projectId','storageBucket','messagingSenderId','appId'];
+ const publico=Object.fromEntries(campos.filter(k=>typeof config[k]==='string').map(k=>[k,config[k]]));
+ await mkdir('dist',{recursive:true});
+@@ -12,7 +13,7 @@ for(const f of ['app.css','app.mjs','core.mjs','staff.mjs','nav-core.mjs','impor
+ const [source,css]=await Promise.all([readFile('index.html','utf8'),readFile('app.css','utf8')]);
+ const link='<link rel="stylesheet" href="./app.css">';
+ if(!source.includes(link)||/<\/style(?:\s|>)/i.test(css))throw Error('Não foi possível empacotar os estilos da oficina.');
+-await writeFile('dist/index.html',source.replace(link,()=>'<style id="oficina-estilos">'+css+'</style>'));
++await writeFile('dist/index.html',source.replace(link,()=>'<style id="oficina-estilos">'+css+'</style>').replace('<html lang="pt-BR"','<html lang="pt-BR" data-ambiente-oficina="'+modo+'"'));
+ await writeFile('dist/config.mjs','export const firebaseConfig = '+JSON.stringify(publico)+';\n');
+ 
+ await mkdir('dist/pdf',{recursive:true});
+diff --git a/core.mjs b/core.mjs
+index 495c18d..4e9c393 100644
+--- a/core.mjs
++++ b/core.mjs
+@@ -34,3 +34,15 @@ export function confereFirebase(f){
+  if(u.protocol!=='https:'||!host.test(u.hostname)||u.pathname!=='/'||u.search||u.hash||u.username||u.password||u.port)throw Error('O Realtime Database deve pertencer ao projeto próprio da oficina.');
+  return f;
+ }
++
++const projetosOficina=Object.freeze({
++ producao:'valencionardim',
++ homologacao:'oficina-valencio-muse-qa'
++});
++export function confereFirebaseOficina(config,modo='producao'){
++ const verificada=confereFirebase(config);
++ if(!Object.hasOwn(projetosOficina,modo)||verificada.projectId!==projetosOficina[modo]){
++  throw Error('O Firebase não pertence ao ambiente declarado da Oficina Valêncio.');
++ }
++ return verificada;
++}
+diff --git a/desk-core.mjs b/desk-core.mjs
+index bb44dcd..8ea1d31 100644
+--- a/desk-core.mjs
++++ b/desk-core.mjs
+@@ -61,3 +61,27 @@ export function responderOficina(pergunta,{ordens,movimentos,hoje,financeiroDisp
+  }
+  return 'Ainda não tenho uma consulta confiável para isso. Posso consultar placa, OS aguardando peças ou os recebimentos e despesas de hoje e deste mês.';
+ }
++
++export function deveBloquearEnterOS(evento, modulo) {
++ const tag=evento.target?.tagName,tipo=String(evento.target?.type??'').toLowerCase();
++ return modulo==='ordens'&&evento.key==='Enter'&&!evento.isComposing&&
++  tag==='INPUT'&&!['submit','button','reset','image','file','checkbox','radio'].includes(tipo);
++}
++export function resumirPainelOficina({ordens=[],estoque,recebiveis,hoje}) {
++ const mes=hoje.slice(0,7),emPatio=ordens.filter(([,o])=>fase(o)!=='Entregue').length;
++ const faturamento=ordens.reduce((s,[,o])=>
++  String(o.data??'').startsWith(mes)&&['Pronto / Caixa','Entregue'].includes(fase(o))?s+total(o.itens):s,0);
++ const pecas=estoque?.map(([,p])=>p).filter(p=>Number.isFinite(p.minimo)&&p.minimo>=0);
++ const criticas=pecas?.length?pecas.filter(p=>Number(p.saldo)<p.minimo).length:null;
++ let vencidas=null;
++ if(recebiveis){
++  vencidas=0;
++  for(const [,plano] of recebiveis)for(const p of Object.values(plano.parcelas??{})){
++   const venc=p.vencimento??p.venc;
++   const valor=p.centavos??p.valorCentavos;
++   const pago=Object.values(p.pagamentos??{}).reduce((a,x)=>a+(x.estornado?0:Number(x.centavos)||0),0);
++   if(typeof venc==='string'&&venc<hoje&&Number.isSafeInteger(valor)&&valor>pago&&!['Cancelado','cancelado'].includes(p.status))vencidas++;
++  }
++ }
++ return {emPatio,faturamento,criticas,vencidas};
++}
+diff --git a/index.html b/index.html
+index 591f026..6716504 100644
+--- a/index.html
++++ b/index.html
+@@ -1,5 +1,5 @@
+ <!doctype html>
+-<html lang="pt-BR" data-release="oficina-patio-8"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#12372c"><title>Oficina Valêncio | Gestor</title><link rel="manifest" href="./app.webmanifest"><link rel="icon" href="./icone.svg"><link rel="stylesheet" href="./app.css"></head>
++<html lang="pt-BR" data-release="oficina-rtdb-balcao-1"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#12372c"><title>Oficina Valêncio | Gestor</title><link rel="manifest" href="./app.webmanifest"><link rel="icon" href="./icone.svg"><link rel="stylesheet" href="./app.css"></head>
+ <body><header class="top"><div><small>GESTOR DA OFICINA</small><strong>Auto Elétrico e Mecânica Valêncio</strong></div><button id="sair" hidden>Sair</button></header>
+ <main><section id="entrada" class="card gate"><h1>Oficina Valêncio</h1><p id="modo">Conferindo configuração…</p><form id="login" hidden><label>E-mail<input type="email" name="email" id="entrar-email" required autocomplete="username" autocapitalize="none"></label><label>Senha<input type="password" name="senha" id="entrar-senha" required autocomplete="current-password"></label><label class="confirmar-importacao"><input type="checkbox" name="permanecer" value="sim" aria-describedby="aviso-permanecer"> Manter login neste aparelho</label><small id="aviso-permanecer">Em computador compartilhado, deixe desmarcado e use Sair ao terminar.</small><button>Entrar</button></form><button id="demo" hidden>Experimentar com dados fictícios</button></section>
+ <section id="gestor" hidden><p id="sessao" class="flag"></p><div id="atalhos-oficina" class="atalhos-oficina" aria-label="Atalhos da oficina">
+diff --git a/sw.js b/sw.js
+index a70ed18..1dc6fca 100644
+--- a/sw.js
++++ b/sw.js
+@@ -1,4 +1,4 @@
+-const NAME='oficina-valencio-shell-v8';
++const NAME='oficina-valencio-shell-v9';
+ const SHELL=['./','./index.html','./app.mjs','./core.mjs','./staff.mjs','./nav-core.mjs','./importar-pdf.mjs','./importar-pdf-core.mjs','./desk-core.mjs','./desk.mjs','./inventory.mjs','./nfe.mjs','./cadastro-nfe.mjs','./recebiveis.mjs','./recebiveis-core.mjs','./app.css','./app.webmanifest','./icone.svg','./icone-192.png','./icone-512.png'];
+ self.addEventListener('install',e=>e.waitUntil(caches.open(NAME).then(c=>c.addAll(SHELL))));
+ self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith('oficina-valencio-shell-')&&k!==NAME).map(k=>caches.delete(k))))));
+diff --git a/test/dashboard-rtdb.test.mjs b/test/dashboard-rtdb.test.mjs
+new file mode 100644
+index 0000000..3667c2b
+--- /dev/null
++++ b/test/dashboard-rtdb.test.mjs
+@@ -0,0 +1,31 @@
++import test from 'node:test';
++import assert from 'node:assert/strict';
++import {deveBloquearEnterOS,resumirPainelOficina} from '../desk-core.mjs';
++test('Enter no preço da OS não submete; Tab e botão de salvar seguem funcionando',()=>{
++ const e={key:'Enter',target:{tagName:'INPUT',type:'text'}};
++ assert.equal(deveBloquearEnterOS(e,'ordens'),true);
++ assert.equal(deveBloquearEnterOS({...e,key:'Tab'},'ordens'),false);
++ assert.equal(deveBloquearEnterOS({...e,target:{tagName:'BUTTON',type:'submit'}},'ordens'),false);
++ assert.equal(deveBloquearEnterOS({...e,target:{tagName:'TEXTAREA'}},'ordens'),false);
++ assert.equal(deveBloquearEnterOS(e,'cotacoes'),false);
++ assert.equal(deveBloquearEnterOS({...e,isComposing:true},'ordens'),false);
++});
++test('dashboard conta OS, estoque com mínimo e títulos com saldo nas estruturas atuais',()=>{
++ const item={tipo:'P',qtd:2,centavos:1250};
++ const ordens=[['os-1',{status:'Entregue',data:'2026-12-02',itens:{i00:item}}],['os-2',{status:'Triagem',data:'2026-12-04',itens:{i00:item}}]];
++ const estoque=[['p1',{saldo:1,minimo:2}],['p2',{saldo:0}]];
++ const recebiveis=[['r1',{parcelas:{p1:{vencimento:'2026-12-10',centavos:1000,pagamentos:{a:{centavos:500}}},p2:{vencimento:'2026-12-09',centavos:1000,pagamentos:{a:{centavos:1000}}}}}]];
++ assert.deepEqual(resumirPainelOficina({ordens,estoque,recebiveis,hoje:'2026-12-15'}),{emPatio:1,faturamento:2500,criticas:1,vencidas:1});
++ assert.deepEqual(resumirPainelOficina({hoje:'2026-12-15'}),{emPatio:0,faturamento:0,criticas:null,vencidas:null});
++});
++
++import {confereFirebaseOficina} from '../core.mjs';
++test('build e navegador rejeitam cruzamento entre o RTDB real e o de homologação',()=>{
++ const cfg=(p)=>({projectId:p,apiKey:'ficticia',appId:'1:100:web:abcdef',authDomain:p+'.firebaseapp.com',databaseURL:'https://'+p+'-default-rtdb.firebaseio.com'});
++ const prod=cfg('valencionardim'),qa=cfg('oficina-valencio-muse-qa');
++ assert.equal(confereFirebaseOficina(prod).projectId,prod.projectId);
++ assert.equal(confereFirebaseOficina(qa,'homologacao').projectId,qa.projectId);
++ assert.throws(()=>confereFirebaseOficina(prod,'homologacao'),/ambiente declarado/);
++ assert.throws(()=>confereFirebaseOficina(qa),/ambiente declarado/);
++ assert.throws(()=>confereFirebaseOficina(qa,'desconhecido'),/ambiente declarado/);
++});
