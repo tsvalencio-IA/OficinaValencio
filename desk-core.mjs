@@ -4,6 +4,14 @@ export const quadro=['Triagem','Orçamento','Orç. enviado','Aprovado','Em servi
 const legacy={'Aberta':'Triagem','Em execução':'Em serviço','Concluída':'Pronto / Caixa','Aguardando peças':'Em serviço'};
 export const fase=o=>quadro.includes(o.status)?o.status:legacy[o.status]??'Triagem';
 export const statusOS=[...new Set([...quadro,...etapas])];
+export const destinosPatio=Object.freeze([...quadro.slice(0,5),'Aguardando peças',...quadro.slice(5)]);
+export function alterarStatusPatio(atual,esperado,destino,uid,tempo){
+ if(!atual)throw Error('A OS não está mais disponível. Atualize o Pátio.');
+ if(atual.status!==esperado)throw Error('Alguém já alterou a etapa desta OS. Confira o card atualizado antes de mover.');
+ if(!destinosPatio.includes(destino)||!uid)throw Error('Escolha uma etapa válida.');
+ if(destino===esperado)throw Error('A OS já está nesta etapa.');
+ return {...atual,status:destino,updatedAt:tempo,updatedBy:uid};
+}
 const norm=v=>String(v??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
 export const dataLocal=(date=new Date())=>new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Sao_Paulo',year:'numeric',month:'2-digit',day:'2-digit'}).format(date);
 export function buscarOrdens(entries,termo){

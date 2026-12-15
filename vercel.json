@@ -1,5 +1,5 @@
 {
-  "buildCommand": "node build.mjs",
+  "buildCommand": "node --test test/*.test.mjs && node build.mjs",
   "outputDirectory": "dist",
   "installCommand": "npm ci --omit=optional --ignore-scripts --no-audit --no-fund",
   "framework": null,

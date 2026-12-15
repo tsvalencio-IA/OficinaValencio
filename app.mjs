@@ -1,7 +1,7 @@
 import {etapas,cents,money,lerItens,total,comparar,confereFirebase} from './core.mjs';
 import {funcoesEquipe,validaFuncionario,alteracaoEquipe,cadastrarEquipe} from './staff.mjs';
 import {firebaseConfig} from './config.mjs';
-import {statusOS,dataLocal} from './desk-core.mjs';
+import {statusOS,dataLocal,alterarStatusPatio} from './desk-core.mjs';
 import {montarPainel,montarItens,montarCaixa,montarAssistente} from './desk.mjs';
 import {montarEstoque,chavePeca,movimenta} from './inventory.mjs';
 import {montarClientes,montarNFe,normaliza} from './cadastro-nfe.mjs';
@@ -58,11 +58,21 @@ function loadEditor(key,{id='',registro,os='',voltando=false}={}){
  const base={getOrdens:()=>records('ordens'),getCaixa:caixaComCreditos,getEstoque:()=>records('estoque'),edita:canEdit(),erro:e=>e?.code?safeError(e):e?.message||'Não foi possível confirmar a gravação.'};
  if(key==='cadastro')painelAtualiza=montarClientes(root,{...base,clienteInicial:id,pronto:()=>ds.clientes!==undefined&&ds.veiculos!==undefined,clientes:()=>records('clientes'),veiculos:()=>records('veiculos'),ordens:()=>records('ordens'),novo:()=>loadEditor('clientes'),editar:(id,c)=>loadEditor('clientes',{id,registro:c}),cadastrarVeiculo:id=>{loadEditor('veiculos');renderEditor({clienteId:id});},novaOs:id=>{loadEditor('ordens');renderEditor({veiculoId:id});},abrir:(id,o)=>loadEditor('ordens',{id,registro:o})});
  if(key==='importarPDF'&&canEdit()&&!demo)montarImportacaoPDF(root,{pronto:()=>ds.clientes!==undefined&&ds.veiculos!==undefined&&ds.ordens!==undefined,clientes:()=>records('clientes'),veiculos:()=>records('veiculos'),ordens:()=>records('ordens'),abrir:(id,o)=>loadEditor('ordens',{id,registro:o}),cadastro:()=>loadEditor('cadastro'),cadastrarVeiculo:salvarVeiculoImportado,prepararOS:(id,pdf)=>{loadEditor('ordens');renderEditor({veiculoId:id,data:pdf.data,km:pdf.km,queixa:pdf.queixa,diagnostico:pdf.diagnostico,itens:pdf.itens});editorAlterado=true;notice('Confira a nova ordem e clique em Salvar. O PDF não registrou pagamento.');}});
- if(key==='patio')painelAtualiza=montarPainel(root,{...base,temFinanceiro:role==='superadmin',financeiroPronto:()=>ds.recebiveis!==undefined,planos:()=>ds.recebiveis??{},ready:()=>demo||ds.ordens!==undefined,nova:()=>{loadEditor('ordens');},abrir:(id,o)=>loadEditor('ordens',{id,registro:o})});
+ if(key==='patio')painelAtualiza=montarPainel(root,{...base,mover:!demo&&canEdit()?moverNoPatio:null,temFinanceiro:role==='superadmin',financeiroPronto:()=>ds.recebiveis!==undefined,planos:()=>ds.recebiveis??{},ready:()=>demo||ds.ordens!==undefined,nova:()=>{loadEditor('ordens');},abrir:(id,o)=>loadEditor('ordens',{id,registro:o})});
  if(key==='recebiveis'&&role==='superadmin')painelAtualiza=montarRecebiveis(root,{pronto:()=>ds.recebiveis!==undefined&&ds.ordens!==undefined&&ds.caixa!==undefined,ordens:()=>records('ordens'),planos:()=>records('recebiveis'),mudar:gravarRecebivel});
  if(key==='caixa'&&role==='superadmin')painelAtualiza=montarCaixa(root,{...base,ready:()=>ds.caixa!==undefined&&ds.recebiveis!==undefined,lancar:gravarCaixa});
  if(key==='assistente')montarAssistente(root,{...base,isAdmin:role==='superadmin',osProntas:()=>ds.ordens!==undefined,caixaPronto:()=>ds.caixa!==undefined&&ds.recebiveis!==undefined,estoquePronto:()=>ds.estoque!==undefined});
  if(key==='estoque'){painelAtualiza=montarEstoque(root,{...base,pronto:()=>ds.estoque!==undefined,pecas:()=>records('estoque'),veiculos:()=>records('veiculos'),gravar:gravarEstoque},estoquePref??{});estoquePref=null;}
+}
+async function moverNoPatio(id,antes,depois){
+ if(!user||!canEdit()||demo)throw Error('Seu acesso não permite movimentar a OS.');
+ const uid=user.uid,gen=generation;
+ const ref=sdk.ref(db,'oficina/ordens/'+id);
+ const info=await sdk.runTransaction(ref,atual=>{
+  if(gen!==generation||user?.uid!==uid)throw Error('Sua sessão foi encerrada.');
+  return alterarStatusPatio(atual,antes,depois,uid,sdk.serverTimestamp());
+ },{applyLocally:false});
+ if(!info.committed)throw Error('O Realtime Database não confirmou a movimentação.');
 }
 function caixaComCreditos(){
  const linhas=records('caixa');
