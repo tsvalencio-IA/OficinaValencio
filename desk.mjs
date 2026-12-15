@@ -38,12 +38,9 @@ export function montarPainel(root,api){
  });
  const estadoFiltro=el(filtroLinha,'small','');estadoFiltro.setAttribute('role','status');
  const avisoMov=el(root,'p','', 'aviso-movimento');avisoMov.setAttribute('role','status');avisoMov.setAttribute('aria-live','polite');
- const tela=el(root,'dialog',undefined,'os-ampliada');tela.setAttribute('aria-label','Card da OS maximizado');
- const corpo=el(tela,'section'),modalAviso=el(tela,'p','', 'aviso-movimento');modalAviso.setAttribute('role','status');
- const compactos=new Set(), pendentes=new Set();let osAberta='',botaoOrigem=null;
- tela.addEventListener('close',()=>{osAberta='';modalAviso.textContent='';if(botaoOrigem?.isConnected)botaoOrigem.focus();botaoOrigem=null;});
+ const compactos=new Set(), pendentes=new Set(), estadoEtapas=new Map();
  function mensagem(t,bad=false){
-  for(const x of [avisoMov,modalAviso]){x.textContent=t;x.classList.toggle('falha-movimento',bad);}
+  avisoMov.textContent=t;avisoMov.classList.toggle('falha-movimento',bad);
  }
  function controleStatus(host,id,o){
   if(!api.mover)return;
@@ -65,26 +62,9 @@ export function montarPainel(root,api){
    b.title=nome;b.setAttribute('aria-label',nome);
   }
  }
- function montarAmpliado(){
-  if(!tela.open||!osAberta)return;
-  const id=osAberta,o=api.getOrdens().find(([k])=>k===id)?.[1];
-  corpo.replaceChildren();
-  const top=el(corpo,'header',undefined,'desk-head');
-  el(top,'h2',o?.veiculo?.placa??'OS fora da lista carregada');
-  btn(top,'Minimizar',()=>tela.close());
-  if(!o)return;
-  el(corpo,'p',[o.veiculo?.marca,o.veiculo?.modelo,o.cliente?.nome].filter(Boolean).join(' · '));
-  el(corpo,'strong','Status atual: '+o.status);
-  if(o.queixa)el(corpo,'p','Queixa: '+o.queixa);
-  if(o.diagnostico)el(corpo,'p','Diagnóstico: '+o.diagnostico);
-  el(corpo,'p','Orçamento: '+money(total(o.itens)));
-  controleStatus(corpo,id,o);
-  btn(corpo,'Abrir OS completa',()=>{tela.close();api.abrir(id,o);});
-  if(api.visualizar)btn(corpo,'Visualizar OS',()=>{tela.close();api.visualizar(id,o);});
- }
  const resultado=el(root,'div',undefined,'desk-board');resultado.setAttribute('aria-label','Quadro de ordens de serviço');
  function atualizar(){
-  statsRoot.replaceChildren();resultado.replaceChildren();montarAmpliado();
+  statsRoot.replaceChildren();resultado.replaceChildren();
   if(!api.ready()){el(resultado,'p','Aguardando ordens do Realtime Database.');return;}
   if(financeiro)financeiro.disabled=!api.financeiroPronto();
   const temFiltro=!!(busca.value||filtro.value||inicio.value||fim.value||financeiro?.value);
@@ -102,11 +82,23 @@ export function montarPainel(root,api){
    if(filtro.value&&filtro.value!==status)continue;
    const col=el(resultado,'section',undefined,'desk-stage');col.dataset.stage=i;
    const os=visiveis.filter(([,o])=>fase(o)===status);
-   el(col,'h2',status+' · '+os.length);
-   if(!os.length)el(col,'p','Sem OS nesta etapa.','desk-empty');
+   const titulo=el(col,'h2',undefined,'desk-stage-title');
+   const conteudo=el(col,'div',undefined,'desk-stage-content');conteudo.id='patio-etapa-'+i;
+   let aberta=estadoEtapas.get(status)??os.length>0;
+   const alternar=btn(titulo,undefined,()=>{aberta=!aberta;estadoEtapas.set(status,aberta);sincronizar();},'desk-stage-toggle');
+   alternar.setAttribute('aria-controls',conteudo.id);
+   el(alternar,'span',status+' · '+os.length);
+   const sinal=el(alternar,'span',undefined,'desk-stage-sign');sinal.setAttribute('aria-hidden','true');
+   function sincronizar(){
+    conteudo.hidden=!aberta;alternar.setAttribute('aria-expanded',String(aberta));
+    alternar.title=(aberta?'Recolher ':'Expandir ')+status;
+    sinal.textContent=aberta?'−':'+';
+   }
+   sincronizar();
+   if(!os.length)el(conteudo,'p','Sem OS nesta etapa.','desk-empty');
    for(const [id,o] of os){
 
-    const card=el(col,'article',undefined,'desk-order');card.dataset.ordem=id;
+    const card=el(conteudo,'article',undefined,'desk-order');card.dataset.ordem=id;
     el(card,'strong',o.veiculo?.placa||'Sem placa');
     el(card,'span',o.cliente?.nome||'Sem cliente');
     if(o.status==='Aguardando peças')el(card,'small','Aguardando peças','desk-wait');
@@ -119,10 +111,9 @@ export function montarPainel(root,api){
     const barra=el(card,'div',undefined,'acoes-card');
     btn(barra,'Abrir OS',()=>api.abrir(id,o));
     if(api.visualizar)btn(barra,'Visualizar OS',()=>api.visualizar(id,o));
-    btn(barra,'Maximizar',ev=>{botaoOrigem=ev.currentTarget;osAberta=id;modalAviso.textContent='';tela.showModal();montarAmpliado();corpo.querySelector('button')?.focus();});
-    const minimizar=btn(barra,compactos.has(id)?'Mostrar detalhes':'Minimizar',()=>{
+    const minimizar=btn(barra,compactos.has(id)?'Mostrar detalhes':'Recolher detalhes',()=>{
      if(compactos.has(id))compactos.delete(id);else compactos.add(id);
-     detalhe.hidden=compactos.has(id);minimizar.textContent=detalhe.hidden?'Mostrar detalhes':'Minimizar';
+     detalhe.hidden=compactos.has(id);minimizar.textContent=detalhe.hidden?'Mostrar detalhes':'Recolher detalhes';
      minimizar.setAttribute('aria-expanded',String(!detalhe.hidden));
     });minimizar.setAttribute('aria-expanded',String(!detalhe.hidden));
    }

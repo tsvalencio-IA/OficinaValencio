@@ -174,3 +174,14 @@ input,select,textarea{min-width:0;max-width:100%}
 .mover-card.mover-setas{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:center}
 .desk-order .mover-card.mover-setas button{font-size:1.1rem;min-height:40px}
 .mover-card.mover-setas button:disabled{opacity:.46}
+
+/* Cada etapa do Pátio abre no próprio quadro; não esticar etapas vazias. */
+.desk-board{align-items:start}
+.desk-stage{min-height:0}
+.desk-stage .desk-stage-title{margin:0}
+.desk-stage button.desk-stage-toggle{display:flex;align-items:center;justify-content:space-between;gap:.35rem;width:100%;min-width:0;padding:.35rem .15rem;border:0;border-radius:5px;color:inherit;background:transparent;text-align:left;font:inherit;text-transform:inherit;letter-spacing:inherit;box-shadow:none}
+.desk-stage-toggle>span:first-child{min-width:0;overflow-wrap:anywhere}
+.desk-stage-toggle:focus-visible{outline:2px solid #b4e8d6;outline-offset:2px}
+.desk-stage-sign{font-size:1.1rem;line-height:1}
+.desk-stage-content:not([hidden]){padding-top:.35rem}
+.desk-stage-content[hidden]{display:none}
