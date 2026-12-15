@@ -5,13 +5,13 @@
     "acessos": {
       "$uid": {
         ".read": "auth != null && auth.uid === $uid",
-        ".write": "auth != null && root.child('acessos').child(auth.uid).val() === 'superadmin' && $uid !== auth.uid && data.val() !== 'superadmin' && (newData.val() === 'gestor' || newData.val() === 'leitura' || newData.val() === 'bloqueado')"
+        ".write": false
       }
     },
     "oficina": {
       "perfil": {
         ".read": "auth != null && (root.child('acessos').child(auth.uid).val() === 'superadmin' || root.child('acessos').child(auth.uid).val() === 'gestor' || root.child('acessos').child(auth.uid).val() === 'leitura')",
-        ".write": "auth != null && (root.child('acessos').child(auth.uid).val() === 'superadmin') && newData.exists()",
+        ".write": false,
         ".validate": "newData.hasChild('nome')",
         "nome": {
           ".validate": "newData.isString() && newData.val().length <= 180"
@@ -154,7 +154,7 @@
             }
           },
           "oficina": {
-            ".validate": "newData.hasChild('nome')",
+            ".validate": "newData.hasChild('nome') && newData.child('nome').val() === 'Oficina Teste Muse' && !newData.hasChild('pix')",
             "nome": {
               ".validate": "newData.isString() && newData.val().length <= 180"
             },
@@ -448,29 +448,12 @@
       }
     },
     "equipe": {
-      ".read": "auth != null && root.child('acessos').child(auth.uid).val() === 'superadmin'",
-      "$uid": {
-        ".write": "auth != null && root.child('acessos').child(auth.uid).val() === 'superadmin' && $uid !== auth.uid && root.child('acessos').child($uid).val() !== 'superadmin' && newData.exists()",
-        ".validate": "newData.hasChildren(['nome','email','funcao','atualizadoEm','atualizadoPor'])",
-        "nome": {
-          ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 100"
-        },
-        "email": {
-          ".validate": "newData.isString() && newData.val().length > 3 && newData.val().length <= 254 && (!data.exists() || data.val() === newData.val())"
-        },
-        "funcao": {
-          ".validate": "(newData.val() === 'gestor' || newData.val() === 'leitura' || newData.val() === 'bloqueado')"
-        },
-        "atualizadoEm": {
-          ".validate": "newData.val() === now"
-        },
-        "atualizadoPor": {
-          ".validate": "newData.val() === auth.uid"
-        },
-        "$outro": {
-          ".validate": "false"
-        }
-      }
+      ".read": false,
+      ".write": false
+    },
+    "ambiente": {
+      ".read": "auth != null && (root.child('acessos').child(auth.uid).val() === 'superadmin' || root.child('acessos').child(auth.uid).val() === 'gestor' || root.child('acessos').child(auth.uid).val() === 'leitura')",
+      ".write": false
     }
   }
 }

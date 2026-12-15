@@ -115,7 +115,7 @@ export function montarPainel(root,api){
     controleStatus(card,id,o);
     const barra=el(card,'div',undefined,'acoes-card');
     btn(barra,'Abrir OS',()=>api.abrir(id,o));
-    btn(barra,'Maximizar',ev=>{botaoOrigem=ev.currentTarget;osAberta=id;modalAviso.textContent='';tela.showModal();montarAmpliado();corpo.querySelector('button')?.focus();});
+    btn(barra,'Maximizar',ev=>{botaoOrigem=ev.currentTarget;osAberta=id;modalAviso.textContent='';tela.classList.add('muse-modal');tela.showModal();montarAmpliado();corpo.querySelector('button')?.focus();});
     const minimizar=btn(barra,compactos.has(id)?'Mostrar detalhes':'Minimizar',()=>{
      if(compactos.has(id))compactos.delete(id);else compactos.add(id);
      detalhe.hidden=compactos.has(id);minimizar.textContent=detalhe.hidden?'Mostrar detalhes':'Minimizar';

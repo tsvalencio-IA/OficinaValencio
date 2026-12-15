@@ -38,11 +38,11 @@ test('falha de e-mail mantém cadastro para reenvio',async()=>{
  const r=await cadastrarEquipe(pessoa,{criar:async()=>({uid:'u'}),gravar:async()=>{},reverter:async()=>assert.fail(),convidar:async()=>{throw Error('limite');}});
  assert.equal(r.emailEnviado,false);
 });
-test('regras declaram equipe privada e preservam a conta principal',()=>{
+test('ambiente Muse proíbe editar perfis e equipe pelo aplicativo',()=>{
  const {rules}=JSON.parse(readFileSync(new URL('../database.rules.json',import.meta.url),'utf8'));
  assert.equal(rules['.read'],false);
  assert.equal(rules['.write'],false);
- assert.match(rules.equipe['.read'],/acessos.*superadmin/);
- assert.match(rules.acessos.$uid['.write'],/\$uid !== auth.uid && data.val\(\) !== 'superadmin'/);
- assert.doesNotMatch(rules.acessos.$uid['.write'],/newData.val\(\) === 'superadmin'/);
+ assert.equal(rules.equipe['.read'],false);
+ assert.equal(rules.acessos.$uid['.write'],false);
+ assert.equal(rules.ambiente['.write'],false);
 });

@@ -152,3 +152,8 @@ input,select,textarea{min-width:0;max-width:100%}
 @media(max-width:790px){
  .desk-order .acoes-card button,.desk-order .mover-card select,.desk-order .mover-card button{min-height:44px;font-size:.9rem}
 }
+
+.muse-faixa{position:sticky;top:0;z-index:20;padding:.5rem 1rem;background:#472700;color:#fff3d6;display:flex;gap:.1rem .9rem;flex-wrap:wrap;align-items:center;overflow-wrap:anywhere}
+.muse-faixa span{font-size:.8rem}.muse-faixa:after{content:attr(data-extra)}
+dialog.muse-modal::before,#pesquisa-geral::before{content:"AMBIENTE DE TESTE — dados fictícios";display:block;font-size:.8rem;font-weight:700;color:#633b00;margin:.25rem 0 .5rem}
+.muse-marca-pdf{font-weight:800;letter-spacing:.02em;text-align:center;border:2px solid #633b00;color:#633b00;padding:2mm;margin:0 0 3mm}

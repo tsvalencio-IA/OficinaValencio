@@ -1,7 +1,7 @@
 {
   "id": "./",
-  "name": "Oficina Valêncio | Gestor",
-  "short_name": "Oficina Valêncio",
+  "name": "Oficina Teste Muse | Gestor",
+  "short_name": "Oficina Teste Muse",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
