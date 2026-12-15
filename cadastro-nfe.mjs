@@ -74,7 +74,7 @@ export function montarClientes(root,api){
  const input=el(el(head,'label','Pesquisar clientes'),'input');input.type='search';input.placeholder='Nome, CPF/CNPJ, telefone, e-mail ou placa';
  if(api.edita)btn(head,'+ Novo cliente',()=>api.novo());
  const grid=el(root,'div',undefined,'desk-clientes');const list=el(grid,'section'), ficha=el(grid,'section');
- let sel=null, limite=30;
+ let sel=api.clienteInicial||null, limite=30;
  function atualizar(){
   list.replaceChildren();ficha.replaceChildren();el(list,'h2','Resultados');el(ficha,'h2','Ficha do cliente');
   if(!api.pronto()){el(list,'p','Carregando cadastro e veículos da oficina.');return;}

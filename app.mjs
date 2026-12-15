@@ -8,6 +8,9 @@ import {montarClientes,montarNFe,normaliza} from './cadastro-nfe.mjs';
 import {subtotalItem} from './nfe.mjs';
 import {montarRecebiveis} from './recebiveis.mjs';
 import {montarImportacaoPDF} from './importar-pdf.mjs';
+import {historicoLocal,pesquisaGeral} from './nav-core.mjs';
+const navegacao=historicoLocal();
+let editorAlterado=false;
 const $=id=>document.getElementById(id);
 function add(root,tag,value,cls){const el=document.createElement(tag);if(value!==undefined)el.textContent=value;if(cls)el.className=cls;root.append(el);return el;}
 const title={clientes:'Ficha do cliente',patio:'Pátio / OS',cadastro:'Clientes',veiculos:'Veículos',ordens:'Ordens de serviço',importarPDF:'Importar PDF de OS',cotacoes:'Cotação de peças',estoque:'Estoque',caixa:'Caixa',recebiveis:'Financeiro / Boletos',assistente:'IA interna',perfil:'Configurações',equipe:'Equipe'};
@@ -24,7 +27,7 @@ let active='patio', editing='', demo=false, ds={}, db, sdk, auth, user, role, st
 const memory={};
 const canEdit=()=>demo||['gestor','superadmin'].includes(role);
 function notice(msg,bad=false){$('aviso').textContent=msg;$('aviso').classList.toggle('error',bad);}
-function clearSession(){$('centro').replaceChildren();$('editor').replaceChildren();$('lista').replaceChildren();painelAtualiza=null;lerGrade=null;estoquePref=null;stops.splice(0).forEach(fn=>fn());ds={};user=null;role=null;editing='';generation++;$('gestor').hidden=true;$('sair').hidden=true;$('entrada').hidden=false;$('imprimir').replaceChildren();$('imprimir').hidden=true;}
+function clearSession(){navegacao.limpar();editorAlterado=false;$('gestor').classList.remove('maximizado');if($('expandir-modulo')){$('expandir-modulo').setAttribute('aria-pressed','false');$('expandir-modulo').textContent='Maximizar';}if($('pesquisa-geral')?.open)$('pesquisa-geral').close();$('busca-geral-itens')?.replaceChildren();if($('busca-geral-campo'))$('busca-geral-campo').value='';$('centro').replaceChildren();$('editor').replaceChildren();$('lista').replaceChildren();painelAtualiza=null;lerGrade=null;estoquePref=null;stops.splice(0).forEach(fn=>fn());ds={};user=null;role=null;editing='';generation++;$('gestor').hidden=true;$('sair').hidden=true;$('entrada').hidden=false;$('imprimir').replaceChildren();$('imprimir').hidden=true;}
 function safeError(e){const c=String(e?.code??'');return c.includes('permission')||c.includes('PERMISSION_DENIED')?'Acesso negado pelas regras da oficina.':c.startsWith('auth/')?'Não foi possível entrar. Confira a conta e a senha.':'Não foi possível concluir. Confira a conexão e a configuração.';}
 const records=(key)=>Object.entries(ds[key]??{}).reverse();
 const cliente=id=>ds.clientes?.[id];
@@ -38,20 +41,24 @@ function options(name){
  return [];
 }
 function fillSelect(el,name,val){el.replaceChildren();add(el,'option','Selecione').value='';for(const [key,label] of options(name))add(el,'option',label).value=key;if(val&&![...el.options].some(o=>o.value===val))add(el,'option','Registro fora da lista atual').value=val;el.value=val??'';}
-function loadEditor(key){
- if(key!=='cotacoes')cotacaoDaOS=null;
- active=key;editing='';$('busca').value='';painelAtualiza=null;
+function loadEditor(key,{id='',registro,os='',voltando=false}={}){
+ cotacaoDaOS=key==='cotacoes'?os:null;
+ if(!voltando)navegacao.ir({key,id,os:key==='cotacoes'?os:''});
+ const anterior=navegacao.anterior(),voltar=$('voltar-modulo');
+ if(voltar){voltar.disabled=!anterior;voltar.title=anterior?'Voltar para '+(title[anterior.key]??'a tela anterior'):'Você está na primeira tela';}
+ if($('modulo-atual'))$('modulo-atual').textContent=title[key]??'';
+ active=key;editing=key==='cadastro'?'':id;editorAlterado=false;$('busca').value='';painelAtualiza=null;
  const seletorMobile=$('secoes-mobile');if(seletorMobile&&[...seletorMobile.options].some(o=>o.value===key))seletorMobile.value=key;else if(seletorMobile&&key==='clientes')seletorMobile.value='cadastro';
  $('centro').replaceChildren();$('centro').hidden=!centrais.has(key);$('workspace').hidden=centrais.has(key);
  for(const [k,b] of [...$('secoes').querySelectorAll('button')].map(b=>[b.dataset.modulo,b])){
   if(k===key)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');
  }
- if(!centrais.has(key)){renderEditor(key==='perfil'?(ds.perfil??{}):key==='cotacoes'&&cotacaoDaOS?{ordemId:cotacaoDaOS}:{});renderList();return;}
+ if(!centrais.has(key)){renderEditor(registro??(id?ds[key]?.[id]:null)??(key==='perfil'?(ds.perfil??{}):key==='cotacoes'&&cotacaoDaOS?{ordemId:cotacaoDaOS}:{}));renderList();return;}
  const root=$('centro');
  const base={getOrdens:()=>records('ordens'),getCaixa:caixaComCreditos,getEstoque:()=>records('estoque'),edita:canEdit(),erro:e=>e?.code?safeError(e):e?.message||'Não foi possível confirmar a gravação.'};
- if(key==='cadastro')painelAtualiza=montarClientes(root,{...base,pronto:()=>ds.clientes!==undefined&&ds.veiculos!==undefined,clientes:()=>records('clientes'),veiculos:()=>records('veiculos'),ordens:()=>records('ordens'),novo:()=>loadEditor('clientes'),editar:(id,c)=>{loadEditor('clientes');edit(id,c);},cadastrarVeiculo:id=>{loadEditor('veiculos');renderEditor({clienteId:id});},novaOs:id=>{loadEditor('ordens');renderEditor({veiculoId:id});},abrir:(id,o)=>{loadEditor('ordens');edit(id,o);}});
- if(key==='importarPDF'&&canEdit()&&!demo)montarImportacaoPDF(root,{pronto:()=>ds.clientes!==undefined&&ds.veiculos!==undefined&&ds.ordens!==undefined,clientes:()=>records('clientes'),veiculos:()=>records('veiculos'),ordens:()=>records('ordens'),abrir:(id,o)=>{loadEditor('ordens');edit(id,o);},cadastro:()=>loadEditor('cadastro'),cadastrarVeiculo:salvarVeiculoImportado,prepararOS:(id,pdf)=>{loadEditor('ordens');renderEditor({veiculoId:id,data:pdf.data,km:pdf.km,queixa:pdf.queixa,diagnostico:pdf.diagnostico,itens:pdf.itens});notice('Confira a nova ordem e clique em Salvar. O PDF não registrou pagamento.');}});
- if(key==='patio')painelAtualiza=montarPainel(root,{...base,ready:()=>demo||ds.ordens!==undefined,nova:()=>{loadEditor('ordens');},abrir:(id,o)=>{loadEditor('ordens');edit(id,o);}});
+ if(key==='cadastro')painelAtualiza=montarClientes(root,{...base,clienteInicial:id,pronto:()=>ds.clientes!==undefined&&ds.veiculos!==undefined,clientes:()=>records('clientes'),veiculos:()=>records('veiculos'),ordens:()=>records('ordens'),novo:()=>loadEditor('clientes'),editar:(id,c)=>loadEditor('clientes',{id,registro:c}),cadastrarVeiculo:id=>{loadEditor('veiculos');renderEditor({clienteId:id});},novaOs:id=>{loadEditor('ordens');renderEditor({veiculoId:id});},abrir:(id,o)=>loadEditor('ordens',{id,registro:o})});
+ if(key==='importarPDF'&&canEdit()&&!demo)montarImportacaoPDF(root,{pronto:()=>ds.clientes!==undefined&&ds.veiculos!==undefined&&ds.ordens!==undefined,clientes:()=>records('clientes'),veiculos:()=>records('veiculos'),ordens:()=>records('ordens'),abrir:(id,o)=>loadEditor('ordens',{id,registro:o}),cadastro:()=>loadEditor('cadastro'),cadastrarVeiculo:salvarVeiculoImportado,prepararOS:(id,pdf)=>{loadEditor('ordens');renderEditor({veiculoId:id,data:pdf.data,km:pdf.km,queixa:pdf.queixa,diagnostico:pdf.diagnostico,itens:pdf.itens});editorAlterado=true;notice('Confira a nova ordem e clique em Salvar. O PDF não registrou pagamento.');}});
+ if(key==='patio')painelAtualiza=montarPainel(root,{...base,temFinanceiro:role==='superadmin',financeiroPronto:()=>ds.recebiveis!==undefined,planos:()=>ds.recebiveis??{},ready:()=>demo||ds.ordens!==undefined,nova:()=>{loadEditor('ordens');},abrir:(id,o)=>loadEditor('ordens',{id,registro:o})});
  if(key==='recebiveis'&&role==='superadmin')painelAtualiza=montarRecebiveis(root,{pronto:()=>ds.recebiveis!==undefined&&ds.ordens!==undefined&&ds.caixa!==undefined,ordens:()=>records('ordens'),planos:()=>records('recebiveis'),mudar:gravarRecebivel});
  if(key==='caixa'&&role==='superadmin')painelAtualiza=montarCaixa(root,{...base,ready:()=>ds.caixa!==undefined&&ds.recebiveis!==undefined,lancar:gravarCaixa});
  if(key==='assistente')montarAssistente(root,{...base,isAdmin:role==='superadmin',osProntas:()=>ds.ordens!==undefined,caixaPronto:()=>ds.caixa!==undefined&&ds.recebiveis!==undefined,estoquePronto:()=>ds.estoque!==undefined});
@@ -100,10 +107,10 @@ async function gravarEstoque(dados){
 }
 function renderEditor(existing={}){
  if(active==='equipe'){renderEquipeEditor();return;}
- const f=$('editor');lerGrade=null;f.replaceChildren();$('titulo').textContent=title[active]+(editing?' · editar':'');
+ const f=$('editor');editorAlterado=false;lerGrade=null;f.replaceChildren();$('titulo').textContent=title[active]+(editing?' · editar':'');
  $('busca-wrap').hidden=active==='perfil';
  if(active==='clientes')actions(add(f,'div',undefined,'actions'),'Voltar à pesquisa de clientes',()=>loadEditor('cadastro'));
- if(active==='cotacoes'&&cotacaoDaOS){const o=ds.ordens?.[cotacaoDaOS];const linha=add(f,'div',undefined,'os-cotacao');add(linha,'strong','Cotação da OS · '+(o?.veiculo.placa??cotacaoDaOS));if(o)actions(linha,'Voltar à OS',()=>{const id=cotacaoDaOS;loadEditor('ordens');edit(id,o);});}
+ if(active==='cotacoes'&&cotacaoDaOS){const o=ds.ordens?.[cotacaoDaOS];const linha=add(f,'div',undefined,'os-cotacao');add(linha,'strong','Cotação da OS · '+(o?.veiculo.placa??cotacaoDaOS));if(o)actions(linha,'Voltar à OS',()=>{const id=cotacaoDaOS;if(permiteSair())loadEditor('ordens',{id,registro:o});});}
  for(const [name,label,kind='text',needed=true] of fields[active]){
   if(name==='linhas')continue;
   const l=add(f,'label',label);const el=add(l,kind==='textarea'||kind==='select'?kind:'input');
@@ -127,7 +134,7 @@ function renderEditor(existing={}){
   else el.value=v??'';
  }
  if(active==='ordens'){
-  if(editing)actions(add(f,'div',undefined,'os-cotacao'),'Cotar peças desta OS',()=>{cotacaoDaOS=editing;loadEditor('cotacoes');});
+  if(editing)actions(add(f,'div',undefined,'os-cotacao'),'Cotar peças desta OS',()=>{if(permiteSair())loadEditor('cotacoes',{os:editing});});
   const grade=montarItens(f,existing.itens,canEdit());lerGrade=grade;
   if(canEdit())montarNFe(f,grade);
  }
@@ -137,7 +144,7 @@ function renderEditor(existing={}){
   if(editing)actions(row,'Cancelar edição',()=>loadEditor(active));
  }
 }
-function edit(id,r){editing=id;renderEditor(r);$('titulo').scrollIntoView({block:'start'});}
+function edit(id,r){if(!permiteSair())return;loadEditor(active,{id,registro:r,os:cotacaoDaOS??''});$('titulo').scrollIntoView({block:'start'});}
 function printOrder(o,id){
  const box=$('imprimir');box.replaceChildren();box.hidden=false;
  const head=add(box,'header',undefined,'print-head');
@@ -186,7 +193,7 @@ function renderList(){
   add(row,'p',active==='clientes'?(r.telefone||'Sem telefone'):active==='veiculos'?(cliente(r.clienteId)?.nome??'Cliente fora da lista recente'):active==='ordens'?r.data.split('-').reverse().join('/')+' · '+r.status+' · '+money(total(r.itens)):r.fornecedor+' · '+(r.centavos<0?'Preço pendente':money(r.centavos)));
   const a=add(row,'div',undefined,'actions');
   if(canEdit())actions(a,'Editar',()=>edit(id,r));
-  if(active==='ordens'){actions(a,'Imprimir / PDF',()=>printOrder(r,id));actions(a,'Cotar peças',()=>{cotacaoDaOS=id;loadEditor('cotacoes');});}
+  if(active==='ordens'){actions(a,'Imprimir / PDF',()=>printOrder(r,id));actions(a,'Cotar peças',()=>{if(permiteSair())loadEditor('cotacoes',{os:id});});}
   if(active==='cotacoes'&&canEdit()&&!demo)actions(a,'Registrar compra',()=>{estoquePref={...r,cotacaoId:id};loadEditor('estoque');});
  }
 }
@@ -273,10 +280,10 @@ function showDesk(){
   if(['caixa','recebiveis'].includes(k)&&role!=='superadmin')continue;
   if(k==='estoque'&&demo)continue;
   if((k==='perfil'&&!demo&&role!=='superadmin')||(k==='equipe'&&(demo||role!=='superadmin')))continue;
-  const btn=actions($('secoes'),n,()=>loadEditor(k));btn.dataset.modulo=k;if(seletorMobile)add(seletorMobile,'option',n).value=k;
+  const btn=actions($('secoes'),n,()=>{if(permiteSair())loadEditor(k);});btn.dataset.modulo=k;if(seletorMobile)add(seletorMobile,'option',n).value=k;
  }
  if(seletorMobile?.options.length)$('gestor').dataset.menuMobile='ready';
- loadEditor('patio');notice('');
+ navegacao.limpar();loadEditor('patio');notice('');
 }
 async function write(key,id,record){
  if(demo){if(key==='perfil')memory.perfil=record;else (memory[key]??={})[id||crypto.randomUUID()]=record;ds=memory;return;}
@@ -311,11 +318,51 @@ $('editor').addEventListener('submit',async e=>{
  }catch(err){notice(err.message,true);return;}
  busy=true;
  const save=f.querySelector('button:not([type=button])');if(save)save.disabled=true;
- try{await write(key,id,record);if(gen===generation){notice(demo?'Salvo só nesta demonstração.':'Salvo no Realtime Database.');if(active==='clientes'&&key==='clientes'){loadEditor('cadastro');return;}if(active===key){editing='';renderEditor(key==='perfil'?record:key==='cotacoes'&&cotacaoDaOS?{ordemId:cotacaoDaOS}:{});renderList();}}}
+ try{await write(key,id,record);if(gen===generation){editorAlterado=false;notice(demo?'Salvo só nesta demonstração.':'Salvo no Realtime Database.');if(active==='clientes'&&key==='clientes'){loadEditor('cadastro');return;}if(active===key){editing='';navegacao.trocar({key,id:'',os:cotacaoDaOS??''});renderEditor(key==='perfil'?record:key==='cotacoes'&&cotacaoDaOS?{ordemId:cotacaoDaOS}:{});renderList();}}}
  catch(err){if(gen===generation)notice(safeError(err),true);}
  finally{busy=false;if(save)save.disabled=false;const current=$('editor').querySelector('button[type=submit]')??$('editor').querySelector('button:not([type=button])');if(current)current.disabled=false;}
 });
-$('secoes-mobile')?.addEventListener('change',e=>{if([...$('secoes').children].some(b=>b.dataset.modulo===e.target.value))loadEditor(e.target.value);});
+function permiteSair(){
+ return !editorAlterado||!$('workspace').hidden&&window.confirm('Há alterações na ficha sem salvar. Quer sair desta tela?')||$('workspace').hidden;
+}
+$('editor').addEventListener('input',e=>{if(e.target.name||e.target.dataset.col)editorAlterado=true;});
+$('secoes-mobile')?.addEventListener('change',e=>{
+ const k=e.target.value;if(![...$('secoes').children].some(b=>b.dataset.modulo===k))return;
+ if(permiteSair())loadEditor(k);else e.target.value=active==='clientes'?'cadastro':active;
+});
+$('voltar-modulo')?.addEventListener('click',()=>{
+ if(!permiteSair())return;
+ const tela=navegacao.voltar();if(tela)loadEditor(tela.key,{id:tela.id,os:tela.os,voltando:true});
+});
+$('inicio-modulo')?.addEventListener('click',()=>{if(permiteSair())loadEditor('patio');});
+$('expandir-modulo')?.addEventListener('click',()=>{
+ const b=$('expandir-modulo'),expandido=$('gestor').classList.toggle('maximizado');
+ b.setAttribute('aria-pressed',String(expandido));b.textContent=expandido?'Restaurar tamanho':'Maximizar';
+});
+const buscaDialog=$('pesquisa-geral'), busInput=$('busca-geral-campo');
+function resultadosBusca(){
+ if(!buscaDialog?.open)return;
+ const list=$('busca-geral-itens');list.replaceChildren();
+ if(busInput.value.trim().length<2){add(list,'p','Digite pelo menos 2 caracteres.');return;}
+ if(!demo&&['clientes','veiculos','ordens'].some(k=>ds[k]===undefined)){add(list,'p','Carregando os cadastros autorizados…');return;}
+ const hits=pesquisaGeral({clientes:records('clientes'),veiculos:records('veiculos'),ordens:records('ordens')},busInput.value.trim(),$('busca-geral-tipo').value);
+ if(!hits.length){add(list,'p','Nenhum resultado nos cadastros e nas OS recentes.');return;}
+ add(list,'small',hits.length+' resultado(s)'+(hits.length>40?' · mostrando os primeiros 40':''));
+ for(const h of hits.slice(0,40)){
+  const linha=add(list,'div',undefined,'busca-geral-linha');
+  const b=actions(linha,h.grupo+' · '+h.nome,()=>{
+   if(!permiteSair())return;buscaDialog.close();loadEditor(h.rota,{id:h.id});
+  });
+  if(h.sec)add(linha,'small',h.sec);
+ }
+}
+function abrirBusca(){if($('gestor').hidden||!buscaDialog||buscaDialog.open)return;buscaDialog.showModal();resultadosBusca();busInput.focus();}
+$('abrir-busca')?.addEventListener('click',abrirBusca);
+$('fechar-busca')?.addEventListener('click',()=>buscaDialog.close());
+buscaDialog?.addEventListener('close',()=>{busInput.value='';$('busca-geral-itens').replaceChildren();if(!$('gestor').hidden)$('abrir-busca').focus();});
+busInput?.addEventListener('input',resultadosBusca);
+$('busca-geral-tipo')?.addEventListener('change',resultadosBusca);
+document.addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'&&!$('gestor').hidden){e.preventDefault();abrirBusca();}});
 $('busca').addEventListener('input',renderList);
 $('demo').addEventListener('click',()=>{demo=true;ds=memory;showDesk();});
 $('sair').addEventListener('click',async()=>{
@@ -350,7 +397,7 @@ async function start(){
      const base=sdk.ref(db,'oficina/'+k);
      const ref=['perfil','caixa','estoque','clientes','veiculos','recebiveis'].includes(k)?base:sdk.query(base,sdk.limitToLast(100));
      stops.push(sdk.onValue(ref,snapshot=>{
-      if(gen!==generation)return;ds[k]=snapshot.val()??{};
+      if(gen!==generation)return;ds[k]=snapshot.val()??{};resultadosBusca();
       if(active!=='equipe'&&!centrais.has(active))for(const el of $('editor').querySelectorAll('select'))fillSelect(el,el.name,el.value);
       if(k==='perfil'&&active==='perfil'&&!$('editor').contains(document.activeElement))renderEditor(ds.perfil);
       renderList();

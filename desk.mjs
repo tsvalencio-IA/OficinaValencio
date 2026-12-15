@@ -1,4 +1,5 @@
 import {qtdFiscal,subtotalItem,chaveItem} from './nfe.mjs';
+import {filtrarPatio,filtroRecebimento} from './nav-core.mjs';
 import {money,total,cents} from './core.mjs';
 import {respostaPecas} from './inventory.mjs';
 import {quadro,fase,buscarOrdens,resumoCaixa,itensDaGrade,responderOficina,dataLocal} from './desk-core.mjs';
@@ -14,18 +15,41 @@ export function montarPainel(root,api){
  const n=el(header,'div');el(n,'small','OPERAÇÃO DA OFICINA','desk-kicker');el(n,'h1','Pátio / Ordens de serviço');
  if(api.edita)btn(header,'+ Nova OS',api.nova,'primary');
  const statsRoot=el(root,'div');
- const controles=el(root,'div',undefined,'desk-filtros');
+ const filtrosBox=el(root,'details',undefined,'filtros-patio');filtrosBox.open=true;
+ const filtroResumo=el(filtrosBox,'summary','Recolher filtros');
+ filtrosBox.addEventListener('toggle',()=>{filtroResumo.textContent=filtrosBox.open?'Recolher filtros':'Mostrar filtros';});
+ const controles=el(filtrosBox,'div',undefined,'desk-filtros');
  const busca=field(controles,'Buscar por placa, modelo ou cliente','search');busca.placeholder='Ex.: FDH-3246';
  const filtro=el(el(controles,'label','Etapa'),'select');el(filtro,'option','Todas as etapas').value='';
  for(const p of quadro)el(filtro,'option',p).value=p;
+ const inicio=field(controles,'Data da OS: de','date'),fim=field(controles,'Até','date');
+ const estado={sem:'Sem cobrança',aberto:'Em aberto',parcial:'Pagamento parcial',vencido:'Vencido','a-compensar':'Pago, falta cair',creditado:'Creditado'};
+ const financeiro=api.temFinanceiro?el(el(controles,'label','Recebimento'),'select'):null;
+ if(financeiro){
+  el(financeiro,'option','Todos').value='';
+  for(const [k,n] of Object.entries(estado))el(financeiro,'option',n).value=k;
+ }
+ const filtroLinha=el(filtrosBox,'div',undefined,'actions');
+ const limpar=btn(filtroLinha,'Limpar filtros',()=>{
+  busca.value=filtro.value=inicio.value=fim.value='';
+  if(financeiro)financeiro.value='';
+  atualizar();
+ });
+ const estadoFiltro=el(filtroLinha,'small','');estadoFiltro.setAttribute('role','status');
  const resultado=el(root,'div',undefined,'desk-board');resultado.setAttribute('aria-label','Quadro de ordens de serviço');
  function atualizar(){
   statsRoot.replaceChildren();resultado.replaceChildren();
   if(!api.ready()){el(resultado,'p','Aguardando ordens do Realtime Database.');return;}
-  const lista=api.getOrdens(),visiveis=buscarOrdens(lista,busca.value);
+  if(financeiro)financeiro.disabled=!api.financeiroPronto();
+  const temFiltro=!!(busca.value||filtro.value||inicio.value||fim.value||financeiro?.value);
+  limpar.disabled=!temFiltro;
+  if(inicio.value&&fim.value&&fim.value<inicio.value){estadoFiltro.textContent='A data final precisa ser igual ou posterior à inicial.';return;}
+  const lista=api.getOrdens(),planos=api.temFinanceiro&&api.financeiroPronto()?api.planos():{},hoje=dataLocal();
+  const visiveis=filtrarPatio(lista,{termo:busca.value,etapa:filtro.value,inicio:inicio.value,fim:fim.value,recebimento:financeiro&&!financeiro.disabled?financeiro.value:''},planos,hoje,fase);
+  estadoFiltro.textContent=visiveis.length+' de '+lista.length+' OS recentes';
   const conta=f=>lista.filter(([,o])=>fase(o)===f).length;
   stats(statsRoot,[['No pátio',lista.length-conta('Entregue')],['Aguardando peças',lista.filter(([,o])=>o.status==='Aguardando peças').length],['Pronto / Caixa',conta('Pronto / Caixa')],['Entregues',conta('Entregue')]]);
-  if((busca.value||filtro.value)&&!visiveis.some(([,o])=>!filtro.value||fase(o)===filtro.value)){
+  if(temFiltro&&!visiveis.length){
    el(resultado,'p','Nenhuma ordem recente corresponde à busca.');return;
   }
   for(const [i,status] of quadro.entries()){
@@ -40,13 +64,14 @@ export function montarPainel(root,api){
     el(card,'span',[o.veiculo?.marca,o.veiculo?.modelo].filter(Boolean).join(' '));
     el(card,'span',o.cliente?.nome||'Sem cliente');
     if(o.status==='Aguardando peças')el(card,'small','Aguardando peças','desk-wait');
+    if(api.temFinanceiro&&api.financeiroPronto())el(card,'small',estado[filtroRecebimento(planos[id],hoje)],'status-recebimento');
     if(o.queixa)el(card,'p',o.queixa.slice(0,105));
     el(card,'small','Orçamento '+money(total(o.itens)));
     btn(card,'Abrir OS',()=>api.abrir(id,o));
    }
   }
  }
- busca.addEventListener('input',atualizar);filtro.addEventListener('change',atualizar);
+ busca.addEventListener('input',atualizar);for(const f of [filtro,inicio,fim,financeiro])f?.addEventListener('change',atualizar);
  el(root,'p','O quadro mostra até as 100 OS mais recentes do banco.','desk-foot');
  atualizar();return atualizar;
 }
