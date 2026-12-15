@@ -33,6 +33,12 @@ function safeError(e){const c=String(e?.code??'');return c.includes('permission'
 const records=(key)=>Object.entries(ds[key]??{}).reverse();
 const cliente=id=>ds.clientes?.[id];
 const veiculo=id=>ds.veiculos?.[id];
+function ordensParaPatio(){
+ return records('ordens').map(([id,o])=>{
+  const placa=placaAtualOS(o);
+  return [id,placa&&placa!==o.veiculo?.placa?{...o,veiculo:{...o.veiculo,placa}}:o];
+ });
+}
 function placaAtualOS(o){
  const cadastrado=o?.veiculoId?veiculo(o.veiculoId):null;
  return (o?.clienteId&&cadastrado?.clienteId===o.clienteId&&cadastrado.placa?.trim())||o?.veiculo?.placa||'';
@@ -68,7 +74,7 @@ function loadEditor(key,{id='',registro,os='',voltando=false}={}){
  }
  if(key==='cadastro')painelAtualiza=montarClientes(root,{...base,clienteInicial:id,pronto:()=>ds.clientes!==undefined&&ds.veiculos!==undefined,clientes:()=>records('clientes'),veiculos:()=>records('veiculos'),ordens:()=>records('ordens'),novo:()=>loadEditor('clientes'),editar:(id,c)=>loadEditor('clientes',{id,registro:c}),cadastrarVeiculo:id=>{loadEditor('veiculos');renderEditor({clienteId:id});},novaOs:id=>{loadEditor('ordens');renderEditor({veiculoId:id});},abrir:(id,o)=>loadEditor('ordens',{id,registro:o})});
  if(key==='importarPDF'&&canEdit()&&!demo)montarImportacaoPDF(root,{pronto:()=>ds.clientes!==undefined&&ds.veiculos!==undefined&&ds.ordens!==undefined,clientes:()=>records('clientes'),veiculos:()=>records('veiculos'),ordens:()=>records('ordens'),abrir:(id,o)=>loadEditor('ordens',{id,registro:o}),cadastro:()=>loadEditor('cadastro'),cadastrarVeiculo:salvarVeiculoImportado,prepararOS:(id,pdf)=>{loadEditor('ordens');renderEditor({veiculoId:id,data:pdf.data,km:pdf.km,queixa:pdf.queixa,diagnostico:pdf.diagnostico,itens:pdf.itens});editorAlterado=true;notice('Confira a nova ordem e clique em Salvar. O PDF não registrou pagamento.');}});
- if(key==='patio')painelAtualiza=montarPainel(root,{...base,mover:!demo&&canEdit()?moverNoPatio:null,temFinanceiro:role==='superadmin',financeiroPronto:()=>ds.recebiveis!==undefined,planos:()=>ds.recebiveis??{},ready:()=>demo||ds.ordens!==undefined,nova:()=>{loadEditor('ordens');},abrir:(id,o)=>loadEditor('ordens',{id,registro:o}),visualizar:(id,o)=>visualizarOS(o,id)});
+ if(key==='patio')painelAtualiza=montarPainel(root,{...base,getOrdens:ordensParaPatio,mover:!demo&&canEdit()?moverNoPatio:null,temFinanceiro:role==='superadmin',financeiroPronto:()=>ds.recebiveis!==undefined,planos:()=>ds.recebiveis??{},ready:()=>demo||ds.ordens!==undefined,nova:()=>{loadEditor('ordens');},abrir:(id,o)=>loadEditor('ordens',{id,registro:o}),visualizar:(id,o)=>visualizarOS(o,id)});
  if(key==='recebiveis'&&role==='superadmin')painelAtualiza=montarRecebiveis(root,{pronto:()=>ds.recebiveis!==undefined&&ds.ordens!==undefined&&ds.caixa!==undefined,ordens:()=>records('ordens'),planos:()=>records('recebiveis'),mudar:gravarRecebivel});
  if(key==='caixa'&&role==='superadmin')painelAtualiza=montarCaixa(root,{...base,ready:()=>ds.caixa!==undefined&&ds.recebiveis!==undefined,lancar:gravarCaixa});
  if(key==='assistente')montarAssistente(root,{...base,isAdmin:role==='superadmin',osProntas:()=>ds.ordens!==undefined,caixaPronto:()=>ds.caixa!==undefined&&ds.recebiveis!==undefined,estoquePronto:()=>ds.estoque!==undefined});
