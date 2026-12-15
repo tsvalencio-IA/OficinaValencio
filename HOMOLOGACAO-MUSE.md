@@ -14,6 +14,10 @@ A versão vem do Oficina Valêncio, mas só funciona com um projeto Firebase Spa
 4. Na Vercel, no escopo **Preview, branch `homologacao-muse` somente**, salve o JSON completo da configuração Web de **teste** em `MUSE_FIREBASE_WEB_CONFIG` e refaça o deploy desta branch. Sem a variável, a página fica fechada. Parâmetro de URL não ativa outro ambiente. Não altere `FIREBASE_WEB_CONFIG`, a branch ou domínio de produção, nem afrouxe a proteção geral da Vercel. Se o preview exigir acesso Vercel, use acesso individual autorizado para este deploy ou um projeto de hospedagem exclusivo.
 5. Entre em três sessões separadas no preview. Confirme a faixa, o build e o ID do projeto. O Pátio começa vazio. A busca por `TST1A23` encontra o único veículo fictício. Grave uma OS fictícia de identificação única e valide que ela e o PDF têm a faixa, que a segunda sessão vê a OS e que Consulta não pode movê-la nem ver Caixa. O proprietário confirma, pelo ambiente real em uma sessão separada, que a **OS fictícia criada no teste** não existe na produção, sem copiar nenhum registro real. Por fim, execute o reset abaixo e confirme a ausência da OS e a permanência das três contas. Só depois envie o link e o acesso de teste ao Muse por um canal seguro.
 
+## Instância de homologação
+
+A instância isolada `oficina-valencio-muse-qa-default-rtdb` foi provisionada em `europe-west1` no projeto Spark `oficina-valencio-muse-qa`. A configuração Web correspondente pertence apenas ao Preview desta branch. Não promova esse deployment para produção.
+
 ## Reset
 ```text
 node muse-admin.mjs reiniciar PROJETO CONFIRMO-PROJETO UID_GESTOR
