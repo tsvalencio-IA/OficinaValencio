@@ -78,6 +78,7 @@ export function montarPainel(root,api){
   const select=corpo.querySelector('.mover-card select');
   if(select&&pendente&&[...select.options].some(x=>x.value===pendente)){select.value=pendente;const mover=corpo.querySelector('.mover-card button');mover.disabled=pendentes.has(id);}
   btn(corpo,'Abrir OS completa',()=>{tela.close();api.abrir(id,o);});
+  if(api.visualizar)btn(corpo,'Visualizar OS',()=>{tela.close();api.visualizar(id,o);});
  }
  const resultado=el(root,'div',undefined,'desk-board');resultado.setAttribute('aria-label','Quadro de ordens de serviço');
  function atualizar(){
@@ -115,6 +116,7 @@ export function montarPainel(root,api){
     controleStatus(card,id,o);
     const barra=el(card,'div',undefined,'acoes-card');
     btn(barra,'Abrir OS',()=>api.abrir(id,o));
+    if(api.visualizar)btn(barra,'Visualizar OS',()=>api.visualizar(id,o));
     btn(barra,'Maximizar',ev=>{botaoOrigem=ev.currentTarget;osAberta=id;modalAviso.textContent='';tela.showModal();montarAmpliado();corpo.querySelector('button')?.focus();});
     const minimizar=btn(barra,compactos.has(id)?'Mostrar detalhes':'Minimizar',()=>{
      if(compactos.has(id))compactos.delete(id);else compactos.add(id);

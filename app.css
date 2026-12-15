@@ -152,3 +152,21 @@ input,select,textarea{min-width:0;max-width:100%}
 @media(max-width:790px){
  .desk-order .acoes-card button,.desk-order .mover-card select,.desk-order .mover-card button{min-height:44px;font-size:.9rem}
 }
+
+@media screen{
+ .previa-os{width:min(94vw,760px);max-height:90vh;overflow:auto;border:1px solid #9cbea9;border-radius:12px;padding:1rem;background:#fff;color:#172d24}
+ .previa-os::backdrop{background:rgba(16,43,33,.62)}
+ .previa-os-acoes{position:sticky;top:0;background:#fff;padding:.55rem 0;border-bottom:1px solid #d7e8dc}
+ .previa-os-documento{overflow-wrap:anywhere}
+ .previa-os-documento .print-head{background:#12372c;color:#fff;padding:1rem;margin-top:.6rem;border-radius:10px}
+ .previa-os-documento h1{margin:.2rem 0;font-size:clamp(1.35rem,5vw,2rem)}
+ .previa-os-documento small,.previa-os-documento .cliente strong{display:block}
+ .previa-os-documento .cliente,.previa-os-documento .print-vehicle{background:#eff4f1;padding:.6rem;margin:.65rem 0;border-radius:8px}
+ .previa-os-documento .print-vehicle{display:grid;grid-template-columns:repeat(auto-fit,minmax(105px,1fr));gap:.4rem}
+ .previa-os-documento .print-note{white-space:pre-wrap}
+ .previa-os-documento table{width:100%;font-size:clamp(.7rem,3vw,.9rem);table-layout:fixed}
+ .previa-os-documento td,.previa-os-documento th{padding:.3rem;overflow-wrap:anywhere}
+ .previa-os-documento td:first-child,.previa-os-documento th:first-child{width:44%}
+ .previa-os-documento .print-total{display:flex;justify-content:space-between;gap:.6rem;background:#e5f3e9;padding:.65rem}
+ .previa-os-documento .print-sign,.previa-os-documento .print-foot{margin:.75rem 0}
+}

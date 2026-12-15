@@ -1,4 +1,4 @@
-const NAME='oficina-valencio-shell-v9';
+const NAME='oficina-valencio-shell-v10';
 const SHELL=['./','./index.html','./app.mjs','./core.mjs','./staff.mjs','./nav-core.mjs','./importar-pdf.mjs','./importar-pdf-core.mjs','./desk-core.mjs','./desk.mjs','./inventory.mjs','./nfe.mjs','./cadastro-nfe.mjs','./recebiveis.mjs','./recebiveis-core.mjs','./app.css','./app.webmanifest','./icone.svg','./icone-192.png','./icone-512.png'];
 self.addEventListener('install',e=>e.waitUntil(caches.open(NAME).then(c=>c.addAll(SHELL))));
 self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith('oficina-valencio-shell-')&&k!==NAME).map(k=>caches.delete(k))))));
