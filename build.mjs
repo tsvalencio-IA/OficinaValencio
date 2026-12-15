@@ -1,10 +1,11 @@
 import {mkdir,writeFile,copyFile,readFile,cp} from 'node:fs/promises';
-import {confereFirebase} from './core.mjs';
+import {confereFirebaseOficina} from './core.mjs';
+const modo=process.env.OFICINA_BUILD_MODE??'producao';
 const entrada=process.env.FIREBASE_WEB_CONFIG;
 if(!entrada)throw Error('Configure FIREBASE_WEB_CONFIG antes de publicar.');
 let config;
-try{config=confereFirebase(JSON.parse(entrada));}catch{throw Error('FIREBASE_WEB_CONFIG inválida ou Auth e RTDB de projetos diferentes.');}
-if(config.projectId!=='valencionardim')throw Error('Este build só aceita o projeto dedicado da Oficina Valêncio.');
+try{config=confereFirebaseOficina(JSON.parse(entrada),modo);}catch{throw Error('FIREBASE_WEB_CONFIG inválida ou Auth e RTDB de projetos diferentes.');}
+
 const campos=['apiKey','authDomain','databaseURL','projectId','storageBucket','messagingSenderId','appId'];
 const publico=Object.fromEntries(campos.filter(k=>typeof config[k]==='string').map(k=>[k,config[k]]));
 await mkdir('dist',{recursive:true});
@@ -12,7 +13,7 @@ for(const f of ['app.css','app.mjs','core.mjs','staff.mjs','nav-core.mjs','impor
 const [source,css]=await Promise.all([readFile('index.html','utf8'),readFile('app.css','utf8')]);
 const link='<link rel="stylesheet" href="./app.css">';
 if(!source.includes(link)||/<\/style(?:\s|>)/i.test(css))throw Error('Não foi possível empacotar os estilos da oficina.');
-await writeFile('dist/index.html',source.replace(link,()=>'<style id="oficina-estilos">'+css+'</style>'));
+await writeFile('dist/index.html',source.replace(link,()=>'<style id="oficina-estilos">'+css+'</style>').replace('<html lang="pt-BR"','<html lang="pt-BR" data-ambiente-oficina="'+modo+'"'));
 await writeFile('dist/config.mjs','export const firebaseConfig = '+JSON.stringify(publico)+';\n');
 
 await mkdir('dist/pdf',{recursive:true});

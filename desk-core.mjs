@@ -61,3 +61,27 @@ export function responderOficina(pergunta,{ordens,movimentos,hoje,financeiroDisp
  }
  return 'Ainda não tenho uma consulta confiável para isso. Posso consultar placa, OS aguardando peças ou os recebimentos e despesas de hoje e deste mês.';
 }
+
+export function deveBloquearEnterOS(evento, modulo) {
+ const tag=evento.target?.tagName,tipo=String(evento.target?.type??'').toLowerCase();
+ return modulo==='ordens'&&evento.key==='Enter'&&!evento.isComposing&&
+  tag==='INPUT'&&!['submit','button','reset','image','file','checkbox','radio'].includes(tipo);
+}
+export function resumirPainelOficina({ordens=[],estoque,recebiveis,hoje}) {
+ const mes=hoje.slice(0,7),emPatio=ordens.filter(([,o])=>fase(o)!=='Entregue').length;
+ const faturamento=ordens.reduce((s,[,o])=>
+  String(o.data??'').startsWith(mes)&&['Pronto / Caixa','Entregue'].includes(fase(o))?s+total(o.itens):s,0);
+ const pecas=estoque?.map(([,p])=>p).filter(p=>Number.isFinite(p.minimo)&&p.minimo>=0);
+ const criticas=pecas?.length?pecas.filter(p=>Number(p.saldo)<p.minimo).length:null;
+ let vencidas=null;
+ if(recebiveis){
+  vencidas=0;
+  for(const [,plano] of recebiveis)for(const p of Object.values(plano.parcelas??{})){
+   const venc=p.vencimento??p.venc;
+   const valor=p.centavos??p.valorCentavos;
+   const pago=Object.values(p.pagamentos??{}).reduce((a,x)=>a+(x.estornado?0:Number(x.centavos)||0),0);
+   if(typeof venc==='string'&&venc<hoje&&Number.isSafeInteger(valor)&&valor>pago&&!['Cancelado','cancelado'].includes(p.status))vencidas++;
+  }
+ }
+ return {emPatio,faturamento,criticas,vencidas};
+}

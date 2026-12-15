@@ -34,3 +34,15 @@ export function confereFirebase(f){
  if(u.protocol!=='https:'||!host.test(u.hostname)||u.pathname!=='/'||u.search||u.hash||u.username||u.password||u.port)throw Error('O Realtime Database deve pertencer ao projeto próprio da oficina.');
  return f;
 }
+
+const projetosOficina=Object.freeze({
+ producao:'valencionardim',
+ homologacao:'oficina-valencio-muse-qa'
+});
+export function confereFirebaseOficina(config,modo='producao'){
+ const verificada=confereFirebase(config);
+ if(!Object.hasOwn(projetosOficina,modo)||verificada.projectId!==projetosOficina[modo]){
+  throw Error('O Firebase não pertence ao ambiente declarado da Oficina Valêncio.');
+ }
+ return verificada;
+}

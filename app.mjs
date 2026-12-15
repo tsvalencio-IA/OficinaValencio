@@ -1,7 +1,7 @@
-import {etapas,cents,money,lerItens,total,comparar,confereFirebase} from './core.mjs';
+import {etapas,cents,money,lerItens,total,comparar,confereFirebaseOficina} from './core.mjs';
 import {funcoesEquipe,validaFuncionario,alteracaoEquipe,cadastrarEquipe} from './staff.mjs';
 import {firebaseConfig} from './config.mjs';
-import {statusOS,dataLocal,alterarStatusPatio} from './desk-core.mjs';
+import {statusOS,dataLocal,alterarStatusPatio,deveBloquearEnterOS,resumirPainelOficina} from './desk-core.mjs';
 import {montarPainel,montarItens,montarCaixa,montarAssistente} from './desk.mjs';
 import {montarEstoque,chavePeca,movimenta} from './inventory.mjs';
 import {montarClientes,montarNFe,normaliza} from './cadastro-nfe.mjs';
@@ -10,10 +10,11 @@ import {montarRecebiveis} from './recebiveis.mjs';
 import {montarImportacaoPDF} from './importar-pdf.mjs';
 import {historicoLocal,pesquisaGeral} from './nav-core.mjs';
 const navegacao=historicoLocal();
+const modoOficina=document.documentElement.dataset.ambienteOficina??'producao';
 let editorAlterado=false;
 const $=id=>document.getElementById(id);
 function add(root,tag,value,cls){const el=document.createElement(tag);if(value!==undefined)el.textContent=value;if(cls)el.className=cls;root.append(el);return el;}
-const title={clientes:'Ficha do cliente',patio:'Pátio / OS',cadastro:'Clientes',veiculos:'Veículos',ordens:'Ordens de serviço',importarPDF:'Importar PDF de OS',cotacoes:'Cotação de peças',estoque:'Estoque',caixa:'Caixa',recebiveis:'Financeiro / Boletos',assistente:'IA interna',perfil:'Configurações',equipe:'Equipe'};
+const title={dashboard:'Dashboard',clientes:'Ficha do cliente',patio:'Pátio / OS',cadastro:'Clientes',veiculos:'Veículos',ordens:'Ordens de serviço',importarPDF:'Importar PDF de OS',cotacoes:'Cotação de peças',estoque:'Estoque',caixa:'Caixa',recebiveis:'Financeiro / Boletos',assistente:'IA interna',perfil:'Configurações',equipe:'Equipe'};
 const fields={
  clientes:[['nome','Nome'],['telefone','Telefone / WhatsApp','tel',false],['documento','CPF/CNPJ','text',false],['email','E-mail','email',false],['endereco','Endereço','text',false]],
  veiculos:[['clienteId','Cliente','select'],['tipo','Tipo de veículo'],['marca','Marca'],['modelo','Modelo'],['placa','Placa'],['ano','Ano','text',false],['km','Quilometragem','number',false]],
@@ -22,7 +23,7 @@ const fields={
  perfil:[['nome','Nome no cabeçalho'],['telefone','Telefone','tel',false],['endereco','Endereço','text',false],['pix','Chave Pix','text',false]]
 };
 let painelAtualiza=null,lerGrade=null,estoquePref=null,cotacaoDaOS=null;
-const centrais=new Set(['patio','caixa','assistente','estoque','cadastro','recebiveis','importarPDF']);
+const centrais=new Set(['dashboard','patio','caixa','assistente','estoque','cadastro','recebiveis','importarPDF']);
 let active='patio', editing='', demo=false, ds={}, db, sdk, auth, user, role, stops=[], roleStop, busy=false, equipeBusy=false, generation=0;
 const memory={};
 const canEdit=()=>demo||['gestor','superadmin'].includes(role);
@@ -56,6 +57,10 @@ function loadEditor(key,{id='',registro,os='',voltando=false}={}){
  if(!centrais.has(key)){renderEditor(registro??(id?ds[key]?.[id]:null)??(key==='perfil'?(ds.perfil??{}):key==='cotacoes'&&cotacaoDaOS?{ordemId:cotacaoDaOS}:{}));renderList();return;}
  const root=$('centro');
  const base={getOrdens:()=>records('ordens'),getCaixa:caixaComCreditos,getEstoque:()=>records('estoque'),edita:canEdit(),erro:e=>e?.code?safeError(e):e?.message||'Não foi possível confirmar a gravação.'};
+ if(key==='dashboard'){
+  $('centro').setAttribute('aria-label','Resumo da oficina');
+  painelAtualiza=()=>renderDashboard(root);painelAtualiza();
+ }
  if(key==='cadastro')painelAtualiza=montarClientes(root,{...base,clienteInicial:id,pronto:()=>ds.clientes!==undefined&&ds.veiculos!==undefined,clientes:()=>records('clientes'),veiculos:()=>records('veiculos'),ordens:()=>records('ordens'),novo:()=>loadEditor('clientes'),editar:(id,c)=>loadEditor('clientes',{id,registro:c}),cadastrarVeiculo:id=>{loadEditor('veiculos');renderEditor({clienteId:id});},novaOs:id=>{loadEditor('ordens');renderEditor({veiculoId:id});},abrir:(id,o)=>loadEditor('ordens',{id,registro:o})});
  if(key==='importarPDF'&&canEdit()&&!demo)montarImportacaoPDF(root,{pronto:()=>ds.clientes!==undefined&&ds.veiculos!==undefined&&ds.ordens!==undefined,clientes:()=>records('clientes'),veiculos:()=>records('veiculos'),ordens:()=>records('ordens'),abrir:(id,o)=>loadEditor('ordens',{id,registro:o}),cadastro:()=>loadEditor('cadastro'),cadastrarVeiculo:salvarVeiculoImportado,prepararOS:(id,pdf)=>{loadEditor('ordens');renderEditor({veiculoId:id,data:pdf.data,km:pdf.km,queixa:pdf.queixa,diagnostico:pdf.diagnostico,itens:pdf.itens});editorAlterado=true;notice('Confira a nova ordem e clique em Salvar. O PDF não registrou pagamento.');}});
  if(key==='patio')painelAtualiza=montarPainel(root,{...base,mover:!demo&&canEdit()?moverNoPatio:null,temFinanceiro:role==='superadmin',financeiroPronto:()=>ds.recebiveis!==undefined,planos:()=>ds.recebiveis??{},ready:()=>demo||ds.ordens!==undefined,nova:()=>{loadEditor('ordens');},abrir:(id,o)=>loadEditor('ordens',{id,registro:o})});
@@ -63,6 +68,42 @@ function loadEditor(key,{id='',registro,os='',voltando=false}={}){
  if(key==='caixa'&&role==='superadmin')painelAtualiza=montarCaixa(root,{...base,ready:()=>ds.caixa!==undefined&&ds.recebiveis!==undefined,lancar:gravarCaixa});
  if(key==='assistente')montarAssistente(root,{...base,isAdmin:role==='superadmin',osProntas:()=>ds.ordens!==undefined,caixaPronto:()=>ds.caixa!==undefined&&ds.recebiveis!==undefined,estoquePronto:()=>ds.estoque!==undefined});
  if(key==='estoque'){painelAtualiza=montarEstoque(root,{...base,pronto:()=>ds.estoque!==undefined,pecas:()=>records('estoque'),veiculos:()=>records('veiculos'),gravar:gravarEstoque},estoquePref??{});estoquePref=null;}
+}
+function renderDashboard(root){
+ root.replaceChildren();
+ add(root,'small','OPERAÇÃO DA OFICINA','desk-kicker');add(root,'h1','Dashboard');
+ const org=add(root,'section',undefined,'desk-stats');
+ const card=(titulo,valor,sub)=>{const bol=add(org,'article',undefined,'desk-panel card');add(bol,'small',titulo);add(bol,'strong',valor);add(bol,'p',sub);};
+ const gestor=role==='superadmin'&&!demo;
+ const r=resumirPainelOficina({ordens:records('ordens'),estoque:ds.estoque===undefined?null:records('estoque'),recebiveis:!gestor||ds.recebiveis===undefined?null:records('recebiveis'),hoje:dataLocal()});
+ card('No pátio agora',ds.ordens===undefined&&!demo?'—':String(r.emPatio),'OS recentes ainda não entregues');
+ if(!demo)card('Estoque crítico',r.criticas===null?'—':String(r.criticas),'Peças abaixo do mínimo cadastrado');
+ if(gestor){
+  card('Faturamento em OS',ds.ordens===undefined?'—':money(r.faturamento),'OS prontas ou entregues neste mês, não é saldo de caixa');
+  card('Títulos vencidos',r.vencidas===null?'—':String(r.vencidas),'Parcelas vencidas com saldo');
+ }
+ const nav=add(root,'div',undefined,'actions');
+ actions(nav,'Abrir Pátio',()=>loadEditor('patio'));
+ if(!demo)actions(nav,'Estoque de peças',()=>loadEditor('estoque'));
+ if(gestor){actions(nav,'Financeiro / Boletos',()=>loadEditor('recebiveis'));actions(nav,'Caixa',()=>loadEditor('caixa'));}
+ const area=add(root,'section');add(area,'h2','Histórico por placa, serviço ou peça');
+ const filtro=add(area,'input');filtro.type='search';filtro.placeholder='Placa, serviço ou peça';filtro.setAttribute('aria-label','Filtrar histórico de OS');
+ const lista=add(area,'div');
+ const desenhar=()=>{
+  const q=normaliza(filtro.value.trim());
+  const termos=q.split(/\s+/).filter(Boolean);
+  lista.replaceChildren();
+  const recentes=records('ordens').filter(([,o])=>{
+   const texto=normaliza([o.veiculo?.placa,o.cliente?.nome,o.queixa,...Object.values(o.itens??{}).map(i=>i.desc)].join(' '));
+   return termos.every(t=>texto.includes(t)||texto.replace(/-/g,'').includes(t.replace(/-/g,'')));
+  }).slice(0,8);
+  if(!recentes.length)add(lista,'p',ds.ordens===undefined&&!demo?'Carregando as OS autorizadas…':'Nenhuma OS encontrada.');
+  for(const [id,o] of recentes){
+   const linha=add(lista,'div',undefined,'row');add(linha,'span',[(o.veiculo?.placa??''),(o.cliente?.nome??''),o.status].filter(Boolean).join(' · '));
+   actions(linha,'Abrir OS',()=>loadEditor('ordens',{id,registro:o}));
+  }
+ };
+ filtro.addEventListener('input',desenhar);desenhar();
 }
 async function moverNoPatio(id,antes,depois){
  if(!user||!canEdit()||demo)throw Error('Seu acesso não permite movimentar a OS.');
@@ -150,7 +191,7 @@ function renderEditor(existing={}){
  }
  if(active==='cotacoes')add(f,'p','O comparador agrupa apenas pela referência que você informou. Confira a equivalência antes de usar o menor preço.');
  if(canEdit()&&(active!=='perfil'||demo||role==='superadmin')){
-  const row=add(f,'div',undefined,'actions');const b=add(row,'button','Salvar');b.disabled=busy;
+  const row=add(f,'div',undefined,'actions');const b=add(row,'button',active==='ordens'?'Salvar OS':'Salvar');b.type='submit';b.disabled=busy;
   if(editing)actions(row,'Cancelar edição',()=>loadEditor(active));
  }
 }
@@ -258,7 +299,7 @@ async function submitEquipe(form){
   const dados=Object.fromEntries(new FormData(form));
   validaFuncionario(dados);
   // Sessão independente, sem guardar a senha temporária nem trocar o usuário principal.
-  const app=sdk.initializeApp(confereFirebase(firebaseConfig),'CadastroEquipe-'+crypto.randomUUID());
+  const app=sdk.initializeApp(confereFirebaseOficina(firebaseConfig,modoOficina),'CadastroEquipe-'+crypto.randomUUID());
   const temp=sdk.initializeAuth(app,{persistence:sdk.inMemoryPersistence});
   try{
    const r=await cadastrarEquipe(dados,{
@@ -282,7 +323,7 @@ async function reenviaFuncionario(email){
 }
 function showDesk(){
  $('entrada').hidden=true;$('gestor').hidden=false;$('sair').hidden=false;
- $('sessao').textContent=demo?'DEMONSTRAÇÃO · apenas dados fictícios; nada é enviado ou salvo.':'Banco da oficina · '+role;
+ $('sessao').textContent=demo?'DEMONSTRAÇÃO · apenas dados fictícios; nada é enviado ou salvo.':(modoOficina==='homologacao'?'HOMOLOGAÇÃO RTDB · dados fictícios · ':'Banco da oficina · ')+role;
  $('secoes').replaceChildren();
  const seletorMobile=$('secoes-mobile');seletorMobile?.replaceChildren();
  for(const [k,n] of Object.entries(title)){
@@ -293,7 +334,7 @@ function showDesk(){
   const btn=actions($('secoes'),n,()=>{if(permiteSair())loadEditor(k);});btn.dataset.modulo=k;if(seletorMobile)add(seletorMobile,'option',n).value=k;
  }
  if(seletorMobile?.options.length)$('gestor').dataset.menuMobile='ready';
- navegacao.limpar();loadEditor('patio');notice('');
+ navegacao.limpar();loadEditor('dashboard');notice('');
 }
 async function write(key,id,record){
  if(demo){if(key==='perfil')memory.perfil=record;else (memory[key]??={})[id||crypto.randomUUID()]=record;ds=memory;return;}
@@ -301,6 +342,9 @@ async function write(key,id,record){
  const base=sdk.ref(db,'oficina/'+key);
  await sdk.set(key==='perfil'?base:id?sdk.child(base,id):sdk.push(base),record);
 }
+$('editor').addEventListener('keydown',e=>{
+ if(deveBloquearEnterOS(e,active))e.preventDefault();
+});
 $('editor').addEventListener('submit',async e=>{
  e.preventDefault();if(active==='equipe'){await submitEquipe(e.currentTarget);return;}if(busy||!canEdit())return;
  const f=e.currentTarget;const record=Object.fromEntries([...new FormData(f)].map(([k,v])=>[k,v.trim()]));
@@ -344,7 +388,7 @@ $('voltar-modulo')?.addEventListener('click',()=>{
  if(!permiteSair())return;
  const tela=navegacao.voltar();if(tela)loadEditor(tela.key,{id:tela.id,os:tela.os,voltando:true});
 });
-$('inicio-modulo')?.addEventListener('click',()=>{if(permiteSair())loadEditor('patio');});
+$('inicio-modulo')?.addEventListener('click',()=>{if(permiteSair())loadEditor('dashboard');});
 $('expandir-modulo')?.addEventListener('click',()=>{
  const b=$('expandir-modulo'),expandido=$('gestor').classList.toggle('maximizado');
  b.setAttribute('aria-pressed',String(expandido));b.textContent=expandido?'Restaurar tamanho':'Maximizar';
@@ -382,7 +426,7 @@ $('sair').addEventListener('click',async()=>{
 async function start(){
  if(!firebaseConfig){$('modo').textContent='O Firebase da oficina ainda não foi configurado. Use a demonstração sem dados reais.';$('demo').hidden=false;return;}
  try{
-  const cfg=confereFirebase(firebaseConfig);
+  const cfg=confereFirebaseOficina(firebaseConfig,modoOficina);
   const dir='https://www.gstatic.com/firebasejs/12.17.0/';
   const [a,b,c]=await Promise.all([import(dir+'firebase-app.js'),import(dir+'firebase-auth.js'),import(dir+'firebase-database.js')]);
   sdk={...a,...b,...c};

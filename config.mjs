@@ -1,2 +1,1 @@
-// Configure apenas no ambiente da oficina, após criar o projeto novo.
-export const firebaseConfig = null;
+export const firebaseConfig = {"apiKey":"AIzaSyAS-bu2Uce6SWuHAcow8ian-i66FxkiU-c","authDomain":"valencionardim.firebaseapp.com","databaseURL":"https://valencionardim-default-rtdb.firebaseio.com","projectId":"valencionardim","storageBucket":"valencionardim.firebasestorage.app","messagingSenderId":"897520277397","appId":"1:897520277397:web:b170711793255b2d41889c"};
