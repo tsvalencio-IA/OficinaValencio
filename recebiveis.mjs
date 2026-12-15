@@ -25,7 +25,7 @@ export function montarRecebiveis(root,api){
  add(root,'small','CONTROLE FINANCEIRO DA OFICINA','desk-kicker');add(root,'h1','A receber, boletos e comissões');
  add(root,'p','O vencimento do cliente, o pagamento declarado e o crédito no banco são datas diferentes. Aqui você registra boletos já existentes; o app não emite, consulta ou dá baixa automaticamente no banco.');
  const overview=add(root,'div'), pulse=add(root,'p');pulse.setAttribute('role','status');
- const input=campo(root,'Pesquisar cobrança por cliente ou placa','busca','search');
+ const input=campo(root,'Pesquisar cobrança por cliente ou placa','busca','search');if(api.ordemInicial)input.parentElement.hidden=true;
  const area=add(root,'div'), cadastro=add(root,'section');
  const hoje=dataLocal();let abertos=new Set();
  function atualizar(){
@@ -42,7 +42,7 @@ export function montarRecebiveis(root,api){
   const match=input.value.trim().toLocaleLowerCase('pt-BR'),encontrados=planos.filter(([,p])=>(p.cliente+' '+p.placa).toLocaleLowerCase('pt-BR').includes(match));
   if(!encontrados.length)add(area,'p','Nenhuma cobrança encontrada.');
   for(const [id,p] of encontrados){
-   const r=planoResumo(p,hoje),box=add(area,'details',undefined,'row');box.open=abertos.has(id);
+   const r=planoResumo(p,hoje),box=add(area,'details',undefined,'row');box.open=api.ordemInicial===id||abertos.has(id);
    box.addEventListener('toggle',()=>{if(box.open)abertos.add(id);else abertos.delete(id);});
    add(box,'summary',p.placa+' · '+p.cliente+' · Saldo '+money(r.saldo));
    if(p.comissao)add(box,'p','Comissão: '+p.comissao.responsavel+' · prevista '+money(r.prevista)+' · sobre crédito confirmado '+money(r.comissao));
@@ -90,7 +90,7 @@ export function montarRecebiveis(root,api){
   }
   if(!cadastro.childElementCount&&api.pronto())criarFormulario();
   const sel=cadastro.querySelector('select[name=os]');if(!sel)return;
-  const id=sel.value;sel.replaceChildren();add(sel,'option','Selecione a OS').value='';
+  const id=sel.value||api.ordemInicial||'';sel.replaceChildren();add(sel,'option','Selecione a OS').value='';
   for(const [k,o] of api.ordens())if(!ativos[k])add(sel,'option',o.veiculo.placa+' · '+o.cliente.nome+' · '+money(total(o.itens))).value=k;
   sel.value=id;
  }

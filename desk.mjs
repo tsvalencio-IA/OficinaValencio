@@ -3,6 +3,7 @@ import {filtrarPatio,filtroRecebimento} from './nav-core.mjs';
 import {money,total,cents} from './core.mjs';
 import {respostaPecas} from './inventory.mjs';
 import {quadro,fase,destinosPatio,buscarOrdens,resumoCaixa,itensDaGrade,responderOficina,dataLocal} from './desk-core.mjs';
+import {etapaVizinhaPatio} from './desk-core.mjs';
 const el=(r,t,s,c)=>{const n=document.createElement(t);if(s!==undefined)n.textContent=s;if(c)n.className=c;r.append(n);return n;};
 const btn=(r,s,fn,c='alt')=>{const b=el(r,'button',s,c);b.type='button';b.addEventListener('click',fn);return b;};
 const field=(r,n,t='text')=>{const i=el(el(r,'label',n),'input');i.type=t;return i;};
@@ -46,24 +47,27 @@ export function montarPainel(root,api){
  }
  function controleStatus(host,id,o){
   if(!api.mover)return;
-  const caixa=el(host,'div',undefined,'mover-card');const lab=el(caixa,'label','Mover para');
-  const dest=el(lab,'select');dest.setAttribute('aria-label','Nova etapa da OS '+o.veiculo.placa);
-  el(dest,'option','Escolha a etapa').value='';
-  for(const status of destinosPatio)if(status!==o.status)el(dest,'option',status).value=status;
-  const mover=btn(caixa,'Mover',async()=>{
-   if(pendentes.has(id)||!dest.value)return;
-   const novo=dest.value;pendentes.add(id);dest.disabled=true;mover.disabled=true;mensagem('Salvando a mudança de etapa…');
-   try{await api.mover(id,o.status,novo);mensagem(o.veiculo.placa+' movido para '+novo+'.');}
-   catch(err){mensagem(api.erro(err),true);}
-   finally{pendentes.delete(id);atualizar();}
-  });
-  dest.disabled=pendentes.has(id);mover.disabled=true;
-  dest.addEventListener('change',()=>{mover.disabled=pendentes.has(id)||!dest.value;});
+  const caixa=el(host,'div',undefined,'mover-card mover-setas');
+  caixa.setAttribute('aria-label','Mover OS uma etapa');
+  for(const [direcao,seta] of [[-1,'←'],[1,'→']]){
+   const novo=etapaVizinhaPatio(o.status,direcao);
+   const b=btn(caixa,seta,async()=>{
+    if(!novo||pendentes.has(id))return;
+    if((o.status==='Entregue'||novo==='Entregue')&&!window.confirm('Mover esta OS para '+novo+'?'))return;
+    pendentes.add(id);for(const controle of caixa.querySelectorAll('button'))controle.disabled=true;
+    mensagem('Salvando a mudança de etapa…');
+    try{await api.mover(id,o.status,novo);mensagem(o.veiculo.placa+' movido para '+novo+'.');}
+    catch(err){mensagem(api.erro(err),true);}
+    finally{pendentes.delete(id);atualizar();}
+   });
+   b.disabled=!novo||pendentes.has(id);
+   const nome=novo?(direcao===-1?'Voltar para ':'Avançar para ')+novo:(direcao===-1?'Primeira etapa':'Última etapa');
+   b.title=nome;b.setAttribute('aria-label',nome);
+  }
  }
  function montarAmpliado(){
   if(!tela.open||!osAberta)return;
   const id=osAberta,o=api.getOrdens().find(([k])=>k===id)?.[1];
-  const pendente=corpo.querySelector('.mover-card select')?.value??'';
   corpo.replaceChildren();
   const top=el(corpo,'header',undefined,'desk-head');
   el(top,'h2',o?.veiculo?.placa??'OS fora da lista carregada');
@@ -75,8 +79,6 @@ export function montarPainel(root,api){
   if(o.diagnostico)el(corpo,'p','Diagnóstico: '+o.diagnostico);
   el(corpo,'p','Orçamento: '+money(total(o.itens)));
   controleStatus(corpo,id,o);
-  const select=corpo.querySelector('.mover-card select');
-  if(select&&pendente&&[...select.options].some(x=>x.value===pendente)){select.value=pendente;const mover=corpo.querySelector('.mover-card button');mover.disabled=pendentes.has(id);}
   btn(corpo,'Abrir OS completa',()=>{tela.close();api.abrir(id,o);});
   if(api.visualizar)btn(corpo,'Visualizar OS',()=>{tela.close();api.visualizar(id,o);});
  }

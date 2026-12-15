@@ -85,3 +85,10 @@ export function resumirPainelOficina({ordens=[],estoque,recebiveis,hoje}) {
  }
  return {emPatio,faturamento,criticas,vencidas};
 }
+
+export function etapaVizinhaPatio(status,direcao){
+ if(direcao!==-1&&direcao!==1)return null;
+ const normal=quadro.includes(status)?status:legacy[status];
+ const i=quadro.indexOf(normal);
+ return i<0?null:quadro[i+direcao]??null;
+}

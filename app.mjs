@@ -22,13 +22,13 @@ const fields={
  cotacoes:[['ordemId','Ordem de serviço (opcional)','select',false],['referencia','Referência exata (peça avulsa e kit usam códigos diferentes)'],['descricao','Peça ou kit'],['fornecedor','Fornecedor'],['preco','Preço unitário (deixe vazio se pendente)','text',false]],
  perfil:[['nome','Nome no cabeçalho'],['telefone','Telefone','tel',false],['endereco','Endereço','text',false],['pix','Chave Pix','text',false]]
 };
-let painelAtualiza=null,lerGrade=null,estoquePref=null,cotacaoDaOS=null;
+let painelAtualiza=null,lerGrade=null,estoquePref=null,cotacaoDaOS=null,atualizaRecebimentoOS=null;
 const centrais=new Set(['dashboard','patio','caixa','assistente','estoque','cadastro','recebiveis','importarPDF']);
 let active='patio', editing='', demo=false, ds={}, db, sdk, auth, user, role, stops=[], roleStop, busy=false, equipeBusy=false, generation=0;
 const memory={};
 const canEdit=()=>demo||['gestor','superadmin'].includes(role);
 function notice(msg,bad=false){$('aviso').textContent=msg;$('aviso').classList.toggle('error',bad);}
-function clearSession(){if($('previa-os')?.open)$('previa-os').close();$('previa-os')?.replaceChildren();navegacao.limpar();editorAlterado=false;$('gestor').classList.remove('maximizado');if($('expandir-modulo')){$('expandir-modulo').setAttribute('aria-pressed','false');$('expandir-modulo').textContent='Maximizar';}if($('pesquisa-geral')?.open)$('pesquisa-geral').close();$('busca-geral-itens')?.replaceChildren();if($('busca-geral-campo'))$('busca-geral-campo').value='';$('centro').replaceChildren();$('editor').replaceChildren();$('lista').replaceChildren();painelAtualiza=null;lerGrade=null;estoquePref=null;stops.splice(0).forEach(fn=>fn());ds={};user=null;role=null;editing='';generation++;$('gestor').hidden=true;$('sair').hidden=true;$('entrada').hidden=false;$('imprimir').replaceChildren();$('imprimir').hidden=true;}
+function clearSession(){fecharRecebimentoOS();if($('previa-os')?.open)$('previa-os').close();$('previa-os')?.replaceChildren();navegacao.limpar();editorAlterado=false;$('gestor').classList.remove('maximizado');if($('expandir-modulo')){$('expandir-modulo').setAttribute('aria-pressed','false');$('expandir-modulo').textContent='Maximizar';}if($('pesquisa-geral')?.open)$('pesquisa-geral').close();$('busca-geral-itens')?.replaceChildren();if($('busca-geral-campo'))$('busca-geral-campo').value='';$('centro').replaceChildren();$('editor').replaceChildren();$('lista').replaceChildren();painelAtualiza=null;lerGrade=null;estoquePref=null;stops.splice(0).forEach(fn=>fn());ds={};user=null;role=null;editing='';generation++;$('gestor').hidden=true;$('sair').hidden=true;$('entrada').hidden=false;$('imprimir').replaceChildren();$('imprimir').hidden=true;}
 function safeError(e){const c=String(e?.code??'');return c.includes('permission')||c.includes('PERMISSION_DENIED')?'Acesso negado pelas regras da oficina.':c.startsWith('auth/')?'Não foi possível entrar. Confira a conta e a senha.':'Não foi possível concluir. Confira a conexão e a configuração.';}
 const records=(key)=>Object.entries(ds[key]??{}).reverse();
 const cliente=id=>ds.clientes?.[id];
@@ -43,6 +43,7 @@ function options(name){
 }
 function fillSelect(el,name,val){el.replaceChildren();add(el,'option','Selecione').value='';for(const [key,label] of options(name))add(el,'option',label).value=key;if(val&&![...el.options].some(o=>o.value===val))add(el,'option','Registro fora da lista atual').value=val;el.value=val??'';}
 function loadEditor(key,{id='',registro,os='',voltando=false}={}){
+ fecharRecebimentoOS();
  cotacaoDaOS=key==='cotacoes'?os:null;
  if(!voltando)navegacao.ir({key,id,os:key==='cotacoes'?os:''});
  const anterior=navegacao.anterior(),voltar=$('voltar-modulo');
@@ -185,6 +186,7 @@ function renderEditor(existing={}){
   else el.value=v??'';
  }
  if(active==='ordens'){
+  if(editing&&role==='superadmin'&&!demo&&ds.ordens?.[editing]){const idReceber=editing;actions(add(f,'div',undefined,'os-cotacao'),'Receber nesta OS',()=>abrirRecebimentoOS(idReceber));}
   if(editing&&ds.ordens?.[editing])actions(add(f,'div',undefined,'os-cotacao'),'Visualizar OS salva',()=>visualizarOS(ds.ordens[editing],editing));
   if(editing)actions(add(f,'div',undefined,'os-cotacao'),'Cotar peças desta OS',()=>{if(permiteSair())loadEditor('cotacoes',{os:editing});});
   const grade=montarItens(f,existing.itens,canEdit());lerGrade=grade;
@@ -249,7 +251,37 @@ function visualizarOS(o,id){
  renderDocumentoOS(doc,o,id);
  modal.showModal();fechar.focus();
 }
+function fecharRecebimentoOS(){
+ atualizaRecebimentoOS=null;const modal=$('recebimento-os');
+ if(modal?.open)modal.close();modal?.replaceChildren();
+}
+function abrirRecebimentoOS(id){
+ if(demo||role!=='superadmin'||active!=='ordens'||editing!==id||!ds.ordens?.[id])return;
+ if(editorAlterado){notice('Salve as mudanças da OS antes de registrar o recebimento.',true);return;}
+ fecharRecebimentoOS();
+ let modal=$('recebimento-os');
+ if(!modal){
+  modal=add(document.body,'dialog',undefined,'previa-os');
+  modal.id='recebimento-os';modal.setAttribute('aria-label','Recebimento da OS');
+  modal.addEventListener('close',()=>{if(modal.open)return;atualizaRecebimentoOS=null;modal.replaceChildren();});
+ }
+ const top=add(modal,'div',undefined,'actions previa-os-acoes');
+ add(top,'strong','Receber nesta OS');const fechar=actions(top,'Fechar',fecharRecebimentoOS);
+ const sec=add(modal,'section');
+ atualizaRecebimentoOS=montarRecebiveis(sec,{
+  ordemInicial:id,
+  pronto:()=>ds.recebiveis!==undefined&&ds.caixa!==undefined&&!!ds.ordens?.[id],
+  ordens:()=>ds.ordens?.[id]?[[id,ds.ordens[id]]]:[],
+  planos:()=>ds.recebiveis?.[id]?[[id,ds.recebiveis[id]]]:[],
+  mudar:(alvo,alterar)=>{
+   if(alvo!==id||!modal.open||active!=='ordens'||editing!==id||role!=='superadmin'||!ds.ordens?.[id])throw Error('Selecione novamente a OS antes de registrar um recebimento.');
+   return gravarRecebivel(id,alterar);
+  }
+ });
+ modal.showModal();fechar.focus();
+}
 function renderList(){
+ atualizaRecebimentoOS?.();
  if(centrais.has(active)){painelAtualiza?.();return;}
  if(active==='equipe'){renderEquipeList();return;}
  const list=$('lista');list.replaceChildren();
