@@ -18,11 +18,12 @@ export function parcelasMensais(total,quantidade,primeira,meio){
   return ['p'+String(i+1).padStart(2,'0'),{centavos:base+(i<resto?1:0),vencimento,forma:meio}];
  }));
 }
-export function criarPlano({id,os,centavos,quantidade,primeira,meio,responsavel,bps},aud){
+export function criarPlano({id,os,centavos,quantidade,primeira,meio,responsavel,bps,maoDeObraCentavos},aud){
  const parcelas=parcelasMensais(centavos,quantidade,primeira,meio);
  const cliente=nome(os?.cliente?.nome,'o cliente da OS'),placa=os?.veiculo?.placa;
  if(!/^[A-Z]{3}\d[A-Z0-9]\d{2}$/.test(placa??''))throw Error('A OS não tem uma placa válida.');
- const comissao=int(bps,0,10000,'Percentual de comissão')>0?{responsavel:nome(responsavel,'o responsável pela comissão'),bps}:null;
+ if(maoDeObraCentavos!==undefined)int(maoDeObraCentavos,0,limite,'Mão de obra autorizada');
+ const comissao=int(bps,0,10000,'Percentual de comissão')>0?{responsavel:nome(responsavel,'o responsável pela comissão'),bps,...(maoDeObraCentavos===undefined?{}:{maoDeObraCentavos})}:null;
  return {ordemId:id,cliente,placa,totalCentavos:centavos,parcelas,...(comissao?{comissao}:{}),...aud};
 }
 export function baixar(plano,pid,eventId,d,aud){
@@ -51,7 +52,7 @@ export function parcelaResumo(p,hoje){
 export function planoResumo(p,hoje){
  const rs=vals(p.parcelas).map(x=>parcelaResumo(x,hoje));
  const pago=somar(rs,x=>x.pago),creditado=somar(rs,x=>x.creditado),saldo=somar(rs,x=>x.saldo),vencido=somar(rs,x=>x.atrasado?x.saldo:0);
- const prevista=p.comissao?Math.round(p.totalCentavos*p.comissao.bps/10000):0;
+ const prevista=p.comissao?Math.round((p.comissao.maoDeObraCentavos??p.totalCentavos)*p.comissao.bps/10000):0;
  const comissao=p.totalCentavos?Number(BigInt(prevista)*BigInt(creditado)/BigInt(p.totalCentavos)):0;
  return {pago,creditado,saldo,vencido,aCompensar:pago-creditado,prevista,comissao};
 }
@@ -65,4 +66,31 @@ export function previsao(planos,hoje){
  }
  creditos.sort((a,b)=>(a.creditoPrevisto??'9999').localeCompare(b.creditoPrevisto??'9999'));
  return {totais,creditos,comissoes:[...comissoes]};
+}
+
+/** Caixa recebe apenas o que já caiu. Dinheiro e Pix confirmados entram no mesmo commit da OS cobrada. */
+export function receberImediato(plano, {id,os,totalCentavos,maoDeObraCentavos,responsavel,eventId,...d},aud){
+ if(!['pix','dinheiro'].includes(d.forma))throw Error('Use dinheiro ou Pix já recebido para esta operação.');
+ if(plano&&plano.totalCentavos!==totalCentavos)throw Error('O total autorizado mudou. Concilie a cobrança existente antes de receber.');
+ if(plano?.parcelas?.p01?.pagamentos?.[eventId]){
+  const e=plano.parcelas.p01.pagamentos[eventId];
+  if(e.centavos===d.centavos&&e.forma===d.forma&&e.pagador===d.pagador.trim()&&e.pagoEm===d.pagoEm&&e.creditadoEm===d.pagoEm)return {...plano,...aud};
+  throw Error('Este comprovante já está associado a outro recebimento.');
+ }
+ const atual=plano??criarPlano({id,os,centavos:totalCentavos,quantidade:1,primeira:d.pagoEm,meio:d.forma,
+  responsavel,bps:responsavel?5000:0,maoDeObraCentavos},aud);
+ if(Object.keys(atual.parcelas??{}).length!==1||!['dinheiro','pix'].includes(atual.parcelas.p01?.forma))throw Error('Há outro plano para esta OS. Registre o pagamento na parcela existente.');
+ return creditar(baixar(atual,'p01',eventId,d,aud),'p01',eventId,d.pagoEm,d.hoje,aud);
+}
+export function reunirCaixaComCreditos(caixa,planos){
+ const juntados=[...caixa],legados=new Set(caixa.filter(([,m])=>m.ordemId&&m.tipo==='recebimento').map(([,m])=>m.ordemId));
+ for(const [ordemId,plano] of planos){
+  // Não inventar conciliação para vínculo legado: conservar o caixa manual como fonte até revisão.
+  if(legados.has(ordemId))continue;
+  for(const [pid,p] of Object.entries(plano.parcelas??{}))for(const [eid,e] of Object.entries(p.pagamentos??{})){
+   if(e.creditadoEm&&!e.estornado)juntados.push(['credito-'+ordemId+'-'+pid+'-'+eid,{
+    ordemId,tipo:'recebimento',data:e.creditadoEm,centavos:e.centavos,forma:e.forma,descricao:'Crédito confirmado · '+e.pagador}]);
+  }
+ }
+ return juntados;
 }

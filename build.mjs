@@ -9,7 +9,7 @@ try{config=confereFirebaseOficina(JSON.parse(entrada),modo);}catch{throw Error('
 const campos=['apiKey','authDomain','databaseURL','projectId','storageBucket','messagingSenderId','appId'];
 const publico=Object.fromEntries(campos.filter(k=>typeof config[k]==='string').map(k=>[k,config[k]]));
 await mkdir('dist',{recursive:true});
-for(const f of ['app.css','app.mjs','core.mjs','staff.mjs','nav-core.mjs','importar-pdf.mjs','importar-pdf-core.mjs','desk-core.mjs','desk.mjs','inventory.mjs','nfe.mjs','cadastro-nfe.mjs','recebiveis.mjs','recebiveis-core.mjs','app.webmanifest','sw.js','icone.svg','icone-192.png','icone-512.png'])await copyFile(f,'dist/'+f);
+for(const f of ['app.css','app.mjs','core.mjs','staff.mjs','operacao-os.mjs','orcamento-core.mjs','recepcao-core.mjs','recepcao-store.mjs','recepcao.mjs','nav-core.mjs','agenda-core.mjs','agenda.mjs','importar-pdf.mjs','importar-pdf-core.mjs','desk-core.mjs','desk.mjs','inventory.mjs','nfe.mjs','cadastro-nfe.mjs','recebiveis.mjs','recebiveis-core.mjs','app.webmanifest','sw.js','icone.svg','icone-192.png','icone-512.png'])await copyFile(f,'dist/'+f);
 const [source,css]=await Promise.all([readFile('index.html','utf8'),readFile('app.css','utf8')]);
 const link='<link rel="stylesheet" href="./app.css">';
 if(!source.includes(link)||/<\/style(?:\s|>)/i.test(css))throw Error('Não foi possível empacotar os estilos da oficina.');

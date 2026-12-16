@@ -1,3 +1,4 @@
+import {decisoesOrcamento,aprovacaoFormal,valoresOrdem} from './orcamento-core.mjs';
 import {qtdFiscal,subtotalItem,chaveItem} from './nfe.mjs';
 import {filtrarPatio,filtroRecebimento} from './nav-core.mjs';
 import {money,total,cents} from './core.mjs';
@@ -53,7 +54,7 @@ export function montarPainel(root,api){
     if((o.status==='Entregue'||novo==='Entregue')&&!window.confirm('Mover esta OS para '+novo+'?'))return;
     pendentes.add(id);for(const controle of caixa.querySelectorAll('button'))controle.disabled=true;
     mensagem('Salvando a mudança de etapa…');
-    try{await api.mover(id,o.status,novo);mensagem(o.veiculo.placa+' movido para '+novo+'.');}
+    try{const mov=await api.mover(id,o.status,novo);if(!mov?.pendente)mensagem(o.veiculo.placa+' movido para '+novo+'.');}
     catch(err){mensagem(api.erro(err),true);}
     finally{pendentes.delete(id);atualizar();}
    });
@@ -105,8 +106,10 @@ export function montarPainel(root,api){
     const detalhe=el(card,'div',undefined,'detalhe-card');detalhe.hidden=compactos.has(id);
     el(detalhe,'span',[o.veiculo?.marca,o.veiculo?.modelo].filter(Boolean).join(' '));
     if(api.temFinanceiro&&api.financeiroPronto())el(detalhe,'small',estado[filtroRecebimento(planos[id],hoje)],'status-recebimento');
+    if(o.mecanico)el(detalhe,'small','Mecânico: '+o.mecanico);
+    if(o.status==='Entregue'&&o.retiradoPor)el(detalhe,'small','Retirado por: '+o.retiradoPor);
     if(o.queixa)el(detalhe,'p',o.queixa.slice(0,105));
-    el(detalhe,'small','Orçamento '+money(total(o.itens)));
+    el(detalhe,'small','Orçamento '+money(valoresOrdem(o).orcado));
     controleStatus(card,id,o);
     const barra=el(card,'div',undefined,'acoes-card');
     btn(barra,'Abrir OS',()=>api.abrir(id,o));
@@ -123,27 +126,30 @@ export function montarPainel(root,api){
  el(root,'p','O quadro mostra até as 100 OS mais recentes do banco.','desk-foot');
  atualizar();return atualizar;
 }
-export function montarItens(root,itens,editavel){
+export function montarItens(root,itens,editavel,{novaOS=false,historico}={}){
  el(root,'h2','Peças e mão de obra');
  const tabela=el(root,'table',undefined,'grade-os'), header=el(el(tabela,'thead'),'tr');
- for(const k of ['Tipo','Descrição','Qtd.','Unitário','Subtotal','Ação'])el(header,'th',k);
+ for(const k of ['Tipo','Descrição','Qtd.','Unitário','Subtotal','Decisão','Ação'])el(header,'th',k);
  const body=el(tabela,'tbody'),panel=el(root,'div',undefined,'actions');
  const totais=el(panel,'strong','Total: '+money(0));
+ const formalInicial=novaOS||aprovacaoFormal({itens,versaoOrcamento:historico});
+ if(editavel)el(root,'p','Marque os itens aceitos ou recusados pelo cliente. Se mudar um item decidido, salve-o como pendente antes de confirmar de novo.');
  const xmlPorLinha=new WeakMap();
  const ficha=row=>Object.fromEntries(Array.from(row.querySelectorAll('[data-col]')).map(i=>[i.dataset.col,i.value]));
- const linhas=()=>Array.from(body.querySelectorAll('tr')).map(row=>({...ficha(row),nf:xmlPorLinha.get(row)}));
+ const linhas=()=>Array.from(body.querySelectorAll('tr')).map(row=>({...ficha(row),id:row.dataset.itemId,nf:xmlPorLinha.get(row)}));
  const atualizar=()=>{
-  let soma=0;
+  let soma=0,cobravel=0;
+  const formal=formalInicial||linhas().some(i=>i.decisao);
   for(const [i,row] of Array.from(body.children).entries()){
    const d=ficha(row);let calc;
    try{calc=subtotalItem({centavos:cents(d.valor),qtd:d.qtd});}catch{calc=null;}
-   if(calc!==null)soma+=calc;row.querySelector('[data-sub]').textContent=calc===null?'—':money(calc);
+   if(calc!==null){soma+=calc;if(!formal||d.decisao==='aprovado')cobravel+=calc;}row.querySelector('[data-sub]').textContent=calc===null?'—':money(calc);
   }
-  totais.textContent='Total: '+money(soma);
+  totais.textContent='Orçado: '+money(soma)+' · Cobrável: '+money(cobravel);
  };
  function nova(d={}){
   if(body.children.length>=60)return;
-  const row=el(body,'tr');if(d.nf)xmlPorLinha.set(row,d.nf);const cd=label=>{const td=el(row,'td');td.dataset.label=label;return td;};
+  const row=el(body,'tr');if(d.id)row.dataset.itemId=d.id;if(d.nf)xmlPorLinha.set(row,d.nf);const cd=label=>{const td=el(row,'td');td.dataset.label=label;return td;};
   const tipo=el(cd('Tipo'),'select');tipo.dataset.col='tipo';tipo.setAttribute('aria-label','Tipo do item');
   for(const [v,n] of [['P','Peça'],['S','Serviço']])el(tipo,'option',n).value=v;tipo.value=d.tipo??'P';
   const addCampo=(k,l,v)=>{const i=el(cd(l),'input');i.dataset.col=k;i.setAttribute('aria-label',l);i.value=v;return i;};
@@ -152,14 +158,20 @@ export function montarItens(root,itens,editavel){
   const qtd=addCampo('qtd','Quantidade',d.qtd??'1');qtd.type='number';qtd.min='0.0001';qtd.max='9999.9999';qtd.step='0.0001';
   addCampo('valor','Valor unitário (R$)',d.centavos==null?'':(d.centavos/100).toFixed(2).replace('.',',')).inputMode='decimal';
   const sub=cd('Subtotal');sub.dataset.sub='';
-  const remove=btn(cd('Ação'),'Remover',()=>{row.remove();atualizar();});remove.disabled=!editavel;
+  const decisao=el(cd('Decisão'),'select');decisao.dataset.col='decisao';decisao.setAttribute('aria-label','Decisão do item');
+  if(!formalInicial&&!d.decisao)el(decisao,'option','Sem decisão (legado)').value='';
+  for(const [v,n] of Object.entries(decisoesOrcamento))el(decisao,'option',n).value=v;
+  decisao.value=d.decisao??(formalInicial?'pendente':'');
+  const decidido=['aprovado','recusado'].includes(d.decisao);
+  const remove=btn(cd('Ação'),'Remover',()=>{row.remove();atualizar();});remove.disabled=!editavel||decidido;
+  if(decidido)remove.title='Marque pendente e salve antes de remover.';
   for(const i of row.querySelectorAll('[data-col]'))i.disabled=!editavel||(!!d.nf&&i.dataset.col==='tipo');
   atualizar();
  }
- for(const i of Object.values(itens??{}))nova(i);
+ for(const [id,i] of Object.entries(itens??{}))nova({...i,id});
  if(!body.children.length&&editavel)nova();
  if(editavel)btn(panel,'+ Adicionar item',()=>nova());
- tabela.addEventListener('input',atualizar);
+ tabela.addEventListener('input',atualizar);tabela.addEventListener('change',atualizar);
  const ler=()=>itensDaGrade(linhas());
  ler.chaves=()=>new Set(linhas().map(chaveItem).filter(Boolean));
  ler.adicionar=novos=>{

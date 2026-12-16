@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Arquivo sintético sem autorização fiscal, só para testar importação na homologação. -->
+<NFe xmlns="http://www.portalfiscal.inf.br/nfe">
+ <infNFe versao="4.00" Id="NFe00000000000000000000000000000000000000990002">
+  <ide><mod>55</mod><serie>999</serie><nNF>990002</nNF><dhEmi>2026-12-15T10:00:00-03:00</dhEmi><tpAmb>2</tpAmb></ide>
+  <emit><xNome>FORNECEDOR FICTÍCIO XML</xNome></emit>
+  <det nItem="1"><prod><cProd>TESTE-XML-001</cProd><xProd>Peça fictícia XML</xProd><uCom>UN</uCom><qCom>1.0000</qCom><vUnCom>120.0000</vUnCom><vProd>120.00</vProd></prod></det>
+  <total><ICMSTot><vNF>120.00</vNF></ICMSTot></total>
+ </infNFe>
+</NFe>

@@ -185,3 +185,7 @@ input,select,textarea{min-width:0;max-width:100%}
 .desk-stage-sign{font-size:1.1rem;line-height:1}
 .desk-stage-content:not([hidden]){padding-top:.35rem}
 .desk-stage-content[hidden]{display:none}
+
+.recepcao-dialog{width:min(calc(100vw - 1.5rem),42rem);max-height:88dvh;overflow:auto;overflow-wrap:anywhere;color:#172d24}
+.recepcao-dialog::backdrop{background:#10261ccc}.recepcao-dialog summary{cursor:pointer;font-weight:650}.recepcao-dialog h3{margin:.85rem 0 .4rem}.recepcao-dialog small{margin:0}
+@media print{.recepcao-dialog{display:none!important}}

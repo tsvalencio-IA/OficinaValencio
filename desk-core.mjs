@@ -1,5 +1,6 @@
 import {qtdFiscal} from './nfe.mjs';
 import {money,total,cents,etapas} from './core.mjs';
+import {decisoesOrcamento,valoresOrdem} from './orcamento-core.mjs';
 export const quadro=['Triagem','Orçamento','Orç. enviado','Aprovado','Em serviço','Pronto / Caixa','Entregue'];
 const legacy={'Aberta':'Triagem','Em execução':'Em serviço','Concluída':'Pronto / Caixa','Aguardando peças':'Em serviço'};
 export const fase=o=>quadro.includes(o.status)?o.status:legacy[o.status]??'Triagem';
@@ -27,10 +28,18 @@ export function resumoCaixa(movimentos,inicio,fim){
 }
 export function itensDaGrade(linhas){
  if(!linhas.length||linhas.length>60)throw Error('Adicione de 1 a 60 itens.');
- return Object.fromEntries(linhas.map(({tipo,desc,qtd,valor,nf},i)=>{
+ const usados=new Set();
+ for(const {id} of linhas){
+  if(id===undefined||id==='')continue;
+  if(!/^i[0-5][0-9]$/.test(id)||usados.has(id))throw Error('Identificador de item inválido ou repetido.');
+  usados.add(id);
+ }
+ const livres=Array.from({length:60},(_,i)=>'i'+String(i).padStart(2,'0')).filter(id=>!usados.has(id));
+ return Object.fromEntries(linhas.map(({id,tipo,desc,qtd,valor,nf,decisao},i)=>{
    const texto=String(desc??'').trim();
    if(!['P','S'].includes(tipo)||!texto||texto.length>120||qtdFiscal(qtd)===null)throw Error('Confira descrição e quantidade do item '+(i+1)+'.');
-   return ['i'+String(i).padStart(2,'0'),{tipo,desc:texto,qtd:qtdFiscal(qtd)/10000,centavos:cents(valor),...(nf?{nf}: {})}];
+   if(decisao&&!Object.hasOwn(decisoesOrcamento,decisao))throw Error('Confira a decisão do item '+(i+1)+'.');
+   return [id||livres.shift(),{tipo,desc:texto,qtd:qtdFiscal(qtd)/10000,centavos:cents(valor),...(nf?{nf}:{}),...(decisao?{decisao}:{})}];
  }));
 }
 export function responderOficina(pergunta,{ordens,movimentos,hoje,financeiroDisponivel,ordensDisponiveis}){
@@ -70,7 +79,7 @@ export function deveBloquearEnterOS(evento, modulo) {
 export function resumirPainelOficina({ordens=[],estoque,recebiveis,hoje}) {
  const mes=hoje.slice(0,7),emPatio=ordens.filter(([,o])=>fase(o)!=='Entregue').length;
  const faturamento=ordens.reduce((s,[,o])=>
-  String(o.data??'').startsWith(mes)&&['Pronto / Caixa','Entregue'].includes(fase(o))?s+total(o.itens):s,0);
+  String(o.data??'').startsWith(mes)&&['Pronto / Caixa','Entregue'].includes(fase(o))?s+valoresOrdem(o).cobravel:s,0);
  const pecas=estoque?.map(([,p])=>p).filter(p=>Number.isFinite(p.minimo)&&p.minimo>=0);
  const criticas=pecas?.length?pecas.filter(p=>Number(p.saldo)<p.minimo).length:null;
  let vencidas=null;
